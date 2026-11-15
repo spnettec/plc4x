@@ -27,10 +27,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.rolling.RollingFileAppender;
 import ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy;
 import ch.qos.logback.core.util.FileSize;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.SerializationFeature;
-import tools.jackson.databind.json.JsonMapper;
+import org.apache.plc4x.java.spi.utils.json.JsonException;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLogEventType;
 import org.apache.plc4x.java.utils.auditlog.api.config.AuditLogConfiguration;
@@ -56,7 +53,6 @@ public class AuditLogImpl extends AuditLog {
     private final Logger logger;
     private final RollingFileAppender<ILoggingEvent> fileAppender;
     private final LoggerContext loggerContext;
-    private final ObjectMapper objectMapper;
 
     /**
      * Creates a new AuditLogImpl instance with the given configuration.
@@ -66,11 +62,6 @@ public class AuditLogImpl extends AuditLog {
      */
     public AuditLogImpl(AuditLogConfiguration config, String source) {
         super(config, source);
-
-        // Initialize JSON object mapper (Jackson 3 — immutable after build)
-        objectMapper = JsonMapper.builder()
-            .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
-            .build();
 
         // Create a unique logger for this audit log instance
         String loggerName = "AuditLog-" + System.identityHashCode(this);
@@ -142,11 +133,12 @@ public class AuditLogImpl extends AuditLog {
         // Serialize the data object to JSON
         String jsonData;
         try {
-            jsonData = objectMapper.writeValueAsString(data);
-        } catch (JacksonException e) {
-            // Fallback to toString() if JSON serialization fails
-            jsonData = (data != null) ? data.toString() : "null";
-            slf4jLogger.warn("Failed to serialize object to JSON, using toString(): {}", e.getMessage());
+            jsonData = AuditJson.write(data);
+        } catch (JsonException e) {
+            // Getters and toString() can contain credentials or fail recursively.
+            // Preserve a valid entry without rendering the rejected object/cause.
+            jsonData = "\"<serialization-failed>\"";
+            slf4jLogger.warn("Failed to serialize audit object ({})", e.getClass().getSimpleName());
         }
 
         // Format: [timestamp] [eventType] [source] message: {json}

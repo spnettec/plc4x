@@ -91,6 +91,7 @@ public class PskTlsTransportConfiguration extends TcpTransportConfiguration {
      * @return the PSK key as a byte array
      * @throws IllegalStateException if pskKey is null
      */
+    @Secret
     public byte[] getPskKeyBytes() {
         if (pskKey == null) {
             throw new IllegalStateException("psk-key is not set.");

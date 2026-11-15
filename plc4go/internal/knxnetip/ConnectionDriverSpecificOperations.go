@@ -221,7 +221,7 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 			}
 		}()
 		// If we're already connected, use that connection instead.
-		if connection, ok := m.DeviceConnections[targetAddress]; ok {
+		if connection, ok := m.getDeviceConnection(targetAddress); ok {
 			sendResponse(connection, nil)
 			return
 		}
@@ -239,12 +239,13 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 
 		// Create the new connection object.
 		connection := &KnxDeviceConnection{
+			address: targetAddress,
 			counter: 0,
 			// I was told this value on the knx-forum.
 			// Seems the max payload is 3 bytes less ...
 			maxApdu: 0, // This is the default max APDU Size
 		}
-		m.DeviceConnections[targetAddress] = connection
+		m.addDeviceConnection(connection)
 
 		// If the connection request was successful, try to read the device-descriptor
 		deviceDescriptorResponse, err := m.sendDeviceDeviceDescriptorReadRequest(ctx, targetAddress)
@@ -299,6 +300,38 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 	return result
 }
 
+// parseMemoryValue decodes one value of the given datapoint type from device memory. The datapoint
+// parser expects the layout of a group value payload, where a value of up to 6 bits shares the
+// first byte with the APCI and any value of 8 bits or more follows a reserved byte. Memory holds
+// the bare value, so that reserved byte is put in front of it here.
+func parseMemoryValue(ctx context.Context, data []byte, datapointType driverModel.KnxDatapointType) (values.PlcValue, error) {
+	payload := data
+	if datapointType.DatapointMainType().SizeInBits() >= 8 {
+		payload = append([]byte{0}, data...)
+	}
+	return driverModel.KnxDatapointParseWithBuffer(ctx, utils.NewReadBufferByteBased(payload), datapointType)
+}
+
+// connectedDevice returns the transport layer connection to the device at the given address,
+// connecting to it first if there is none yet.
+func (m *Connection) connectedDevice(ctx context.Context, targetAddress driverModel.KnxAddress) (*KnxDeviceConnection, error) {
+	if connection, ok := m.getDeviceConnection(targetAddress); ok {
+		return connection, nil
+	}
+	select {
+	case result := <-m.DeviceConnect(ctx, targetAddress):
+		if result.err != nil {
+			return nil, errors.Wrapf(result.err, "error connecting to device at: %s", KnxAddressToString(targetAddress))
+		}
+		if result.connection == nil {
+			return nil, errors.Errorf("unable to connect to device at: %s", KnxAddressToString(targetAddress))
+		}
+		return result.connection, nil
+	case <-ctx.Done():
+		return nil, errors.Wrap(ctx.Err(), "context done while connecting to device")
+	}
+}
+
 func (m *Connection) DeviceDisconnect(ctx context.Context, targetAddress driverModel.KnxAddress) <-chan KnxDeviceDisconnectResult {
 	result := make(chan KnxDeviceDisconnectResult, 1)
 
@@ -325,11 +358,11 @@ func (m *Connection) DeviceDisconnect(ctx context.Context, targetAddress driverM
 				sendResponse(nil, errors.Errorf("panic-ed %v", err))
 			}
 		}()
-		if connection, ok := m.DeviceConnections[targetAddress]; ok {
+		if connection, ok := m.getDeviceConnection(targetAddress); ok {
 			_, err := m.sendDeviceDisconnectionRequest(ctx, targetAddress)
 
 			// Remove the connection from the list.
-			delete(m.DeviceConnections, targetAddress)
+			m.removeDeviceConnection(targetAddress)
 
 			sendResponse(connection, err)
 		} else {
@@ -365,27 +398,9 @@ func (m *Connection) DeviceAuthenticate(ctx context.Context, targetAddress drive
 				sendResponse(errors.Errorf("panic-ed %v", err))
 			}
 		}()
-		// Check if there is already a connection available,
-		// if not, create a new one.
-		connection, ok := m.DeviceConnections[targetAddress]
-		if !ok {
-			connections := m.DeviceConnect(ctx, targetAddress)
-			var deviceConnectionResult KnxDeviceConnectResult
-			select {
-			case deviceConnectionResult = <-connections:
-			case <-ctx.Done():
-				sendResponse(errors.Wrap(ctx.Err(), "context done while connecting to device"))
-				return
-			}
-			// If we didn't get a connect, abort
-			if deviceConnectionResult.err != nil {
-				sendResponse(errors.Wrapf(deviceConnectionResult.err, "error connecting to device at: %s", KnxAddressToString(targetAddress)))
-			}
-		}
-
-		// If we successfully got a connection, read the property
-		if connection == nil {
-			sendResponse(errors.New("unable to connect to device"))
+		// Connect to the device, if there is no connection yet.
+		if _, err := m.connectedDevice(ctx, targetAddress); err != nil {
+			sendResponse(err)
 			return
 		}
 		authenticationLevel := uint8(0)
@@ -433,30 +448,9 @@ func (m *Connection) DeviceReadProperty(ctx context.Context, targetAddress drive
 				sendResponse(nil, 0, errors.Errorf("panic-ed %v", err))
 			}
 		}()
-		// Check if there is already a connection available,
-		// if not, create a new one.
-		connection, ok := m.DeviceConnections[targetAddress]
-		if !ok {
-			connections := m.DeviceConnect(ctx, targetAddress)
-			var deviceConnectionResult KnxDeviceConnectResult
-			select {
-			case deviceConnectionResult = <-connections:
-			case <-ctx.Done():
-				sendResponse(nil, 0, errors.Wrap(ctx.Err(), "context done while connecting to device"))
-				return
-			}
-			// If we didn't get a connect, abort
-			if deviceConnectionResult.err != nil {
-				sendResponse(nil,
-					0,
-					errors.Wrapf(deviceConnectionResult.err, "error connecting to device at: %s", KnxAddressToString(targetAddress)),
-				)
-			}
-		}
-
-		// If we successfully got a connection, read the property
-		if connection == nil {
-			sendResponse(nil, 0, errors.New("unable to connect to device"))
+		// Connect to the device, if there is no connection yet.
+		if _, err := m.connectedDevice(ctx, targetAddress); err != nil {
+			sendResponse(nil, 0, err)
 			return
 		}
 		propertyValueResponse, err := m.sendDevicePropertyReadRequest(ctx, targetAddress, objectId, propertyId, propertyIndex, numElements)
@@ -526,33 +520,11 @@ func (m *Connection) DeviceReadPropertyDescriptor(ctx context.Context, targetAdd
 				sendResponse(nil, 0, errors.Errorf("panic-ed %v", err))
 			}
 		}()
-		// Check if there is already a connection available,
-		// if not, create a new one.
-		connection, ok := m.DeviceConnections[targetAddress]
-		if !ok {
-			connections := m.DeviceConnect(ctx, targetAddress)
-			var deviceConnectionResult KnxDeviceConnectResult
-			select {
-			case deviceConnectionResult = <-connections:
-			case <-ctx.Done():
-				sendResponse(nil, 0, errors.Wrap(ctx.Err(), "context done while connecting to device"))
-				return
-			}
-			// If we didn't get a connect, abort
-			if deviceConnectionResult.err != nil {
-				sendResponse(
-					nil,
-					0,
-					errors.Wrapf(deviceConnectionResult.err, "error connecting to device at: %s", KnxAddressToString(targetAddress)),
-				)
-			}
-		}
-
-		if connection == nil {
-			sendResponse(nil, 0, errors.New("unable to connect to device"))
+		// Connect to the device, if there is no connection yet.
+		if _, err := m.connectedDevice(ctx, targetAddress); err != nil {
+			sendResponse(nil, 0, err)
 			return
 		}
-		// If we successfully got a connection, read the property
 		propertyDescriptionResponse, err := m.sendDevicePropertyDescriptionReadRequest(ctx, targetAddress, objectId, propertyId)
 		if err != nil {
 			sendResponse(nil, 0, err)
@@ -605,51 +577,37 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 			datapointType = &dpt
 		}
 
-		// Check if there is already a connection available,
-		// if not, create a new one.
-		connection, ok := m.DeviceConnections[targetAddress]
-		if !ok {
-			connections := m.DeviceConnect(ctx, targetAddress)
-			var deviceConnectionResult KnxDeviceConnectResult
-			select {
-			case deviceConnectionResult = <-connections:
-			case <-ctx.Done():
-				sendResponse(nil, 0, errors.Wrap(ctx.Err(), "context done while connecting to device"))
-				return
-			}
-			// If we didn't get a connect, abort
-			if deviceConnectionResult.err != nil {
-				sendResponse(
-					nil,
-					0,
-					errors.Wrapf(deviceConnectionResult.err, "error connecting to device at: %s", KnxAddressToString(targetAddress)),
-				)
-			}
-		}
-
-		if connection == nil {
-			// Complete the result channel so callers blocked on it don't hang forever.
-			sendResponse(nil, 0, errors.New("unable to connect to device"))
+		// Connect to the device, if there is no connection yet.
+		connection, err := m.connectedDevice(ctx, targetAddress)
+		if err != nil {
+			sendResponse(nil, 0, err)
 			return
 		}
-		// If we successfully got a connection, read the property
 		// Depending on the gateway Max APDU and the device Max APDU, split this up into multiple requests.
 		// An APDU starts with the last 6 bits of the first data byte containing the count
 		// followed by the 16-bit address, so these are already used.
-		elementSize := datapointType.DatapointMainType().SizeInBits() / 8
+		// A value of less than 8 bits still takes a byte of memory.
+		elementSize := uint8(max(1, datapointType.DatapointMainType().SizeInBits()/8))
 		remainingRequestElements := numElements
 		curStartingAddress := address
 		var results []values.PlcValue
 		for remainingRequestElements > 0 {
 			// As the maxApdu can change, we have to do this in the loop.
-			maxNumBytes := uint8(math.Min(float64(connection.maxApdu-3), float64(63)))
-			maxNumElementsPerRequest := uint8(math.Floor(float64(maxNumBytes / elementSize)))
-			numElements := uint8(math.Min(float64(remainingRequestElements), float64(maxNumElementsPerRequest)))
-			numBytes := numElements * uint8(math.Max(float64(1), float64(datapointType.DatapointMainType().SizeInBits()/8)))
+			maxNumBytes := uint8(min(max(int(connection.maxApdu)-3, 1), 63))
+			numElements := min(remainingRequestElements, max(1, maxNumBytes/elementSize))
+			numBytes := numElements * elementSize
 			memoryReadResponse, err := m.sendDeviceMemoryReadRequest(ctx, targetAddress, curStartingAddress, numBytes)
 			if err != nil {
 				// Complete the result channel so callers blocked on it don't hang forever.
 				sendResponse(nil, 0, errors.Wrap(err, "error reading device memory"))
+				return
+			}
+			data := memoryReadResponse.GetData()
+			// A device answers memory it doesn't have, or more than it can send at once, with no
+			// data at all. Retrying would ask for the same again.
+			if len(data) < int(elementSize) {
+				sendResponse(nil, 0, errors.Errorf("the device at %s returned no data for %d bytes at 0x%04X",
+					KnxAddressToString(targetAddress), numBytes, curStartingAddress))
 				return
 			}
 
@@ -657,14 +615,13 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 			// Update the connection.maxApdu value. This is required
 			// as some devices seem to be sending back less than the
 			// number of bytes specified than the maxApdu.
-			if uint8(len(memoryReadResponse.GetData())) < numBytes {
-				connection.maxApdu = uint16(len(memoryReadResponse.GetData()) + 3)
+			if uint8(len(data)) < numBytes {
+				connection.maxApdu = uint16(len(data) + 3)
 			}
 
 			// Parse the data according to the property type information
-			rb := utils.NewReadBufferByteBased(memoryReadResponse.GetData())
-			for rb.HasMore(datapointType.DatapointMainType().SizeInBits()) {
-				plcValue, err := driverModel.KnxDatapointParseWithBuffer(ctx, rb, *datapointType)
+			for len(data) >= int(elementSize) && remainingRequestElements > 0 {
+				plcValue, err := parseMemoryValue(ctx, data[:elementSize], *datapointType)
 				// Return the result
 				if err != nil {
 					sendResponse(nil, 0, err)
@@ -673,10 +630,10 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 				results = append(results, plcValue)
 
 				// Update the counters and addresses.
+				data = data[elementSize:]
 				remainingRequestElements--
 				curStartingAddress = curStartingAddress + uint16(elementSize)
 			}
-			// If there are still remaining bytes, keep them for the next time.
 		}
 		if len(results) > 1 {
 			var plcList values.PlcValue
@@ -684,6 +641,8 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 			sendResponse(plcList, 1, nil)
 		} else if len(results) == 1 {
 			sendResponse(results[0], 1, nil)
+		} else {
+			sendResponse(nil, 0, errors.New("no elements to read"))
 		}
 	})
 

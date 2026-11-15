@@ -94,6 +94,7 @@ func (m *ConnectionMetadata) CanBrowse() bool {
 }
 
 type KnxDeviceConnection struct {
+	address          driverModel.KnxAddress
 	counter          uint8
 	deviceDescriptor uint16
 	maxApdu          uint16
@@ -148,13 +149,18 @@ type Connection struct {
 	CommunicationChannelId        uint8
 	SequenceCounter               int32
 	TunnelingRequestExpectationId int32
-	DeviceConnections             map[driverModel.KnxAddress]*KnxDeviceConnection
+	// DeviceConnections holds the transport layer connections to the devices on the bus, keyed by
+	// knxAddressKey. It is guarded by the connection's mutex: use the deviceConnection accessors.
+	DeviceConnections map[uint16]*KnxDeviceConnection
 
 	requestInterceptor interceptors.RequestInterceptor
 	sync.Mutex
 
-	// indicates if the tunneling requests loop is running
-	handleTunnelingRequests bool
+	// connectionCtx lives from Connect to Close. Work the connection does on its own, like
+	// handling the tunnelling requests nobody waits for, runs on it rather than on the context
+	// Connect was called with, which usually ends as soon as the connection is handed out.
+	connectionCtx       context.Context
+	cancelConnectionCtx context.CancelFunc
 
 	connectionId string
 	tracer       tracer.Tracer
@@ -221,15 +227,14 @@ func NewConnection(transportInstance transports.TransportInstance, connectionOpt
 			spiModel.NewDefaultPlcWriteResponse,
 			_options...,
 		),
-		subscribers:             []*Subscriber{},
-		valueCache:              map[uint16][]byte{},
-		valueCacheMutex:         sync.RWMutex{},
-		metadata:                &ConnectionMetadata{},
-		DeviceConnections:       map[driverModel.KnxAddress]*KnxDeviceConnection{},
-		handleTunnelingRequests: true,
-		passLogToModel:          passLoggerToModel,
-		log:                     customLogger,
-		_options:                _options,
+		subscribers:       []*Subscriber{},
+		valueCache:        map[uint16][]byte{},
+		valueCacheMutex:   sync.RWMutex{},
+		metadata:          &ConnectionMetadata{},
+		DeviceConnections: map[uint16]*KnxDeviceConnection{},
+		passLogToModel:    passLoggerToModel,
+		log:               customLogger,
+		_options:          _options,
 	}
 
 	if traceEnabledOption, ok := connectionOptions["traceEnabled"]; ok {
@@ -244,7 +249,7 @@ func NewConnection(transportInstance transports.TransportInstance, connectionOpt
 			connection.buildingKey = bc
 		}
 	}
-	connection.messageCodec = NewMessageCodec(transportInstance, connection.interceptIncomingMessage)
+	connection.messageCodec = NewMessageCodec(transportInstance, connection.interceptIncomingMessage, _options...)
 	return connection
 }
 
@@ -263,6 +268,8 @@ func (m *Connection) GetTracer() tracer.Tracer {
 func (m *Connection) Connect(ctx context.Context) error {
 	// Reset invalidation state before we start a new connection attempt.
 	m.invalidated.Store(false)
+	connectionCtx, cancelConnectionCtx := context.WithCancel(context.WithoutCancel(ctx))
+	m.connectionCtx, m.cancelConnectionCtx = connectionCtx, cancelConnectionCtx
 
 	// Open the UDP Connection
 	err := m.messageCodec.Connect(ctx)
@@ -290,12 +297,10 @@ func (m *Connection) Connect(ctx context.Context) error {
 	m.metadata.SupportedServices = []string{}
 	supportsTunneling := false
 	for _, serviceId := range searchResponse.GetDibSuppSvcFamilies().GetServiceIds() {
-		m.metadata.SupportedServices = append(m.metadata.SupportedServices, serviceId.(interface{ GetTypeName() string }).GetTypeName())
+		m.metadata.SupportedServices = append(m.metadata.SupportedServices, serviceFamilyName(serviceId))
 		// If this is an instance of the "tunneling", service, this connection supports tunneling
-		_, ok := serviceId.(driverModel.KnxNetIpTunneling)
-		if ok {
+		if _, ok := serviceId.(driverModel.KnxNetIpTunneling); ok {
 			supportsTunneling = true
-			break
 		}
 	}
 
@@ -337,13 +342,21 @@ func (m *Connection) Connect(ctx context.Context) error {
 					}
 				}()
 				defaultIncomingMessageChannel := m.messageCodec.GetDefaultIncomingMessageChannel()
-				for m.handleTunnelingRequests {
-					incomingMessage := <-defaultIncomingMessageChannel
+				for {
+					var incomingMessage spi.Message
+					select {
+					case <-connectionCtx.Done():
+						m.log.Debug().Msg("Tunneling handler stopped")
+						return
+					case incomingMessage = <-defaultIncomingMessageChannel:
+					}
 					tunnelingRequest, ok := incomingMessage.(driverModel.TunnelingRequest)
 					if !ok {
 						tunnelingResponse, ok := incomingMessage.(driverModel.TunnelingResponse)
 						if ok {
-							m.log.Warn().Interface("tunnelingResponse", tunnelingResponse).Msg("Got an unhandled TunnelingResponse message")
+							// The gateway's ACK of a tunnelling request nobody waits for: only
+							// group value writes wait for theirs.
+							m.log.Trace().Interface("tunnelingResponse", tunnelingResponse).Msg("Got an unhandled TunnelingResponse message")
 						} else {
 							m.log.Warn().Interface("incomingMessage", incomingMessage).Msg("Not a TunnelingRequest or TunnelingResponse message")
 						}
@@ -375,16 +388,12 @@ func (m *Connection) Connect(ctx context.Context) error {
 					if ok {
 						_, ok := apduControlContainer.GetControlApdu().(driverModel.ApduControlDisconnect)
 						if ok {
-							if m.DeviceConnections[sourceAddress] != nil /* && m.ClientKnxAddress == Int8ArrayToKnxAddress(targetAddress)*/ {
-								// Remove the connection
-								delete(m.DeviceConnections, sourceAddress)
-							}
+							m.removeDeviceConnection(sourceAddress)
 						}
 					} else {
-						m.handleIncomingTunnelingRequest(ctx, tunnelingRequest)
+						m.handleIncomingTunnelingRequest(connectionCtx, tunnelingRequest)
 					}
 				}
-				m.log.Warn().Msg("Tunneling handler shat down")
 			})
 
 			// Start sending periodic ConnectionStateRequests, otherwise the
@@ -407,8 +416,37 @@ func (m *Connection) Connect(ctx context.Context) error {
 	return nil
 }
 
+// serviceFamilyName names a service family of a SEARCH_RESPONSE for the connection metadata,
+// e.g. "KnxNetIpTunneling v1".
+func serviceFamilyName(serviceId driverModel.ServiceId) string {
+	var name string
+	switch serviceId.(type) {
+	case driverModel.KnxNetIpCore:
+		name = "KnxNetIpCore"
+	case driverModel.KnxNetIpDeviceManagement:
+		name = "KnxNetIpDeviceManagement"
+	case driverModel.KnxNetIpTunneling:
+		name = "KnxNetIpTunneling"
+	case driverModel.KnxNetIpRouting:
+		name = "KnxNetIpRouting"
+	case driverModel.KnxNetRemoteLogging:
+		name = "KnxNetRemoteLogging"
+	case driverModel.KnxNetRemoteConfigurationAndDiagnosis:
+		name = "KnxNetRemoteConfigurationAndDiagnosis"
+	case driverModel.KnxNetObjectServer:
+		name = "KnxNetObjectServer"
+	default:
+		return fmt.Sprintf("ServiceFamily(0x%02X)", serviceId.GetServiceType())
+	}
+	if versioned, ok := serviceId.(interface{ GetVersion() uint8 }); ok {
+		return fmt.Sprintf("%s v%d", name, versioned.GetVersion())
+	}
+	return name
+}
+
 func (m *Connection) doSomethingAndClose(something func() error) error {
 	err := something()
+	m.stopConnectionContext()
 	return errors.Join(err, m.messageCodec.Disconnect())
 }
 
@@ -471,6 +509,13 @@ func (m *Connection) sendKeepalive() {
 	}
 }
 
+// stopConnectionContext ends the work the connection does on its own.
+func (m *Connection) stopConnectionContext() {
+	if m.cancelConnectionCtx != nil {
+		m.cancelConnectionCtx()
+	}
+}
+
 // stopConnectionStateTimer stops the keepalive-ticker. Calling it more than once
 // (or without a prior start) is a no-op.
 func (m *Connection) stopConnectionStateTimer() {
@@ -494,7 +539,7 @@ func (m *Connection) Close() error {
 	m.stopConnectionStateTimer()
 
 	// Disconnect from all knx devices we are still connected to.
-	for targetAddress := range m.DeviceConnections {
+	for _, targetAddress := range m.deviceConnectionAddresses() {
 		disconnects := m.DeviceDisconnect(ctx, targetAddress)
 		select {
 		case _ = <-disconnects:
@@ -506,6 +551,8 @@ func (m *Connection) Close() error {
 
 	// Send a disconnect request from the gateway.
 	_, err := m.sendGatewayDisconnectionRequest(ctx)
+	// Whatever the gateway says, the connection is gone.
+	m.stopConnectionContext()
 	if err != nil {
 		return errors.Wrap(err, "got an error while disconnecting")
 	}
@@ -562,7 +609,7 @@ func (m *Connection) GetMetadata() apiModel.PlcConnectionMetadata {
 
 func (m *Connection) ReadRequestBuilder() apiModel.PlcReadRequestBuilder {
 	return spiModel.NewDefaultPlcReadRequestBuilder(
-		m.tagHandler, NewReader(m))
+		m.tagHandler, NewReader(m, append(m._options, options.WithCustomLogger(m.log))...))
 }
 
 func (m *Connection) WriteRequestBuilder() apiModel.PlcWriteRequestBuilder {
@@ -582,7 +629,8 @@ func (m *Connection) SubscriptionRequestBuilder() apiModel.PlcSubscriptionReques
 }
 
 func (m *Connection) BrowseRequestBuilder() apiModel.PlcBrowseRequestBuilder {
-	return spiModel.NewDefaultPlcBrowseRequestBuilder(m.tagHandler, NewBrowser(m, m.messageCodec))
+	return spiModel.NewDefaultPlcBrowseRequestBuilder(m.tagHandler,
+		NewBrowser(m, m.messageCodec, append(m._options, options.WithCustomLogger(m.log))...))
 }
 
 func (m *Connection) UnsubscriptionRequestBuilder() apiModel.PlcUnsubscriptionRequestBuilder {

@@ -24,7 +24,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Marks a configuration field as carrying a secret - a password, a pre-shared key, a token, or any
+ * Marks a configuration field or accessor as carrying a secret - a password, a pre-shared key, a token, or any
  * other value that must never reach a log file, an audit-log entry, an exception message or a
  * {@code toString()} rendering.
  *
@@ -61,7 +61,12 @@ import java.lang.annotation.Target;
  * {@code toString()} rule but contributes no parameter name, because there is nothing to match in
  * a connection string.</p>
  *
- * <p><strong>Limits - read before assuming coverage.</strong> This marks a <em>named parameter</em>.
+ * <p>Mark derived accessors too when they expose the same secret in another form, such as a
+ * decoded PSK byte array. Audit serialization masks marked fields and accessors before reading
+ * them. Method markings do not add connection-string parameter names; those still come only
+ * from fields with {@code @ConfigurationParameter}.</p>
+ *
+ * <p><strong>Limits - read before assuming coverage.</strong> Connection-string masking covers a <em>named parameter</em>.
  * A credential that reaches a driver by another route is not covered: the clear case is URI
  * userinfo ({@code s7://user:password@plc:102}), where the secret is part of the authority
  * component and has no parameter name at all. That is redacted structurally, independent of any
@@ -70,7 +75,7 @@ import java.lang.annotation.Target;
  * @see ConfigurationParameter
  * @see org.apache.plc4x.java.spi.config.SecretParameters
  */
-@Target(ElementType.FIELD)
+@Target({ElementType.FIELD, ElementType.METHOD})
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Secret {
 }

@@ -558,16 +558,177 @@ namespace org.apache.plc4net.test.codegen
         }
 
         [Fact]
-        public void A_little_endian_byte_order_is_rejected_not_generated_wrong()
+        public void A_little_endian_byte_order_generates_a_push_pop_wrapped_parse_and_serialize()
         {
             var model = MspecModelBuilder.Build(@"
 [type LePacket byteOrder='""LITTLE_ENDIAN""'
     [simple uint 16 a]
 ]
 ");
+            var code = new CSharpGenerator(model, "le", "le.readwrite").Generate()["model/LePacket.cs"];
+
+            Assert.Contains(
+                "readBuffer.PushByteOrder(org.apache.plc4net.spi.generation.ByteOrder.LITTLE_ENDIAN);", code);
+            Assert.Contains("readBuffer.PopByteOrder();", code);
+            Assert.Contains(
+                "writeBuffer.PushByteOrder(org.apache.plc4net.spi.generation.ByteOrder.LITTLE_ENDIAN);", code);
+            Assert.Contains("writeBuffer.PopByteOrder();", code);
+            // GetLengthInBits is pure field-width arithmetic - byte order never
+            // reaches a buffer there, so it gets no wrapper.
+            Assert.DoesNotContain("PushByteOrder", code.Substring(code.IndexOf("GetLengthInBits")));
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_generated_little_endian_float_model_reads_and_writes_fixed_wire_bytes()
+        {
+            var repoRoot = RepoPaths.FindRepoRoot();
+            Assert.NotNull(repoRoot);
+            var model = MspecModelBuilder.Build(@"
+[type FloatPacket byteOrder='""LITTLE_ENDIAN""'
+    [simple float 32 singleValue]
+    [simple float 64 doubleValue]
+]
+");
+            var files = new CSharpGenerator(model, "lefloat", "lefloat.readwrite").Generate();
+            var temp = Path.Combine(Path.GetTempPath(), "plc4net-float-model-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var (relativePath, source) in files)
+                {
+                    var target = Path.Combine(temp, relativePath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.WriteAllText(target, source);
+                }
+                var spiProject = Path.Combine(repoRoot!, "plc4net", "spi", "spi.csproj");
+                File.WriteAllText(Path.Combine(temp, "generated.csproj"),
+                    "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net8.0</TargetFramework>"
+                    + "<OutputType>Exe</OutputType><Nullable>enable</Nullable></PropertyGroup><ItemGroup>"
+                    + $"<ProjectReference Include=\"{SecurityElement.Escape(spiProject)}\" />"
+                    + "</ItemGroup></Project>");
+                File.WriteAllText(Path.Combine(temp, "Program.cs"), """
+                    using System;
+                    using System.Linq;
+                    using lefloat.readwrite.model;
+                    using org.apache.plc4net.spi.generation;
+
+                    var wire = Convert.FromHexString("0000C03F00000000000036C0");
+                    var packet = new FloatPacket(1.5f, -22.0d);
+                    var writer = new WriteBuffer();
+                    packet.Serialize(writer);
+                    if (!writer.GetBytes().SequenceEqual(wire) || writer.GetPos() != 96 || packet.GetLengthInBits() != 96)
+                        throw new Exception("Generated little-endian serialization differs from the fixed wire vector.");
+                    // The generated serializer must restore the caller's default byte order.
+                    writer.WriteFloat("tail", 32, 1.5f);
+                    if (!writer.GetBytes().SequenceEqual(wire.Concat(Convert.FromHexString("3FC00000"))))
+                        throw new Exception("Generated serializer did not restore byte order.");
+                    var reader = new ReadBuffer(wire.Concat(Convert.FromHexString("3FC00000")).ToArray());
+                    var parsed = FloatPacket.StaticParse(reader);
+                    if (parsed.SingleValue != 1.5f || parsed.DoubleValue != -22.0d || reader.GetPos() != 96)
+                        throw new Exception("Generated little-endian parser differs from the fixed wire vector.");
+                    if (reader.ReadFloat("tail", 32) != 1.5f || reader.GetPos() != 128)
+                        throw new Exception("Generated parser did not restore byte order.");
+                    Console.WriteLine("Generated floating-point model verified.");
+                    """);
+                var start = new ProcessStartInfo("dotnet")
+                {
+                    WorkingDirectory = temp,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                foreach (var argument in new[] { "run", "--project", "generated.csproj", "--configuration", "Release", "--disable-build-servers", "--property:UseSharedCompilation=false", "--property:RestoreIgnoreFailedSources=true" })
+                {
+                    start.ArgumentList.Add(argument);
+                }
+                start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+                using var process = Process.Start(start)!;
+                var stdout = process.StandardOutput.ReadToEndAsync();
+                var stderr = process.StandardError.ReadToEndAsync();
+                // Bound process exit and both redirected streams, including pipes retained
+                // by nested build nodes after their command exits.
+                var exit = System.Threading.Tasks.Task.Run(() => process.WaitForExit(60000));
+                var completion = System.Threading.Tasks.Task.WhenAll(exit, stdout, stderr);
+                if (await System.Threading.Tasks.Task.WhenAny(completion,
+                        System.Threading.Tasks.Task.Delay(65000)) != completion || !await exit)
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                    Assert.Fail("Timed out running or collecting output from the generated floating-point model.");
+                }
+                await completion;
+                var output = await stdout;
+                var errors = await stderr;
+                Assert.True(process.ExitCode == 0, output + errors);
+                Assert.Contains("Generated floating-point model verified.", output);
+            }
+            finally
+            {
+                if (Directory.Exists(temp))
+                {
+                    Directory.Delete(temp, recursive: true);
+                }
+            }
+        }
+
+        [Fact]
+        public void An_unrecognized_byte_order_is_still_rejected()
+        {
+            var model = MspecModelBuilder.Build(@"
+[type MePacket byteOrder='""MIDDLE_ENDIAN""'
+    [simple uint 16 a]
+]
+");
             var ex = Assert.Throws<System.NotSupportedException>(
-                () => new CSharpGenerator(model, "le", "le.readwrite").Generate());
-            Assert.Contains("LePacket", ex.Message);
+                () => new CSharpGenerator(model, "me", "me.readwrite").Generate());
+            Assert.Contains("MePacket", ex.Message);
+            Assert.Contains("MIDDLE_ENDIAN", ex.Message);
+        }
+
+        [Fact]
+        public void A_discriminated_childs_own_parse_does_not_repeat_the_byte_order_push()
+        {
+            // Mirrors SlmpMessage / SlmpRequestFrame3E: only the declaring
+            // parent pushes LITTLE_ENDIAN; the child inherits it from the same
+            // buffer and never pushes its own.
+            var model = MspecModelBuilder.Build(@"
+[discriminatedType LeMessage byteOrder='""LITTLE_ENDIAN""'
+    [discriminator uint 8 kind]
+    [typeSwitch kind
+        ['0x01' LeChild
+            [simple uint 16 a]
+        ]
+    ]
+]
+");
+            var files = new CSharpGenerator(model, "le", "le.readwrite").Generate();
+
+            Assert.Contains("PushByteOrder", files["model/LeMessage.cs"]);
+            Assert.DoesNotContain("PushByteOrder", files["model/LeChild.cs"]);
+            Assert.DoesNotContain("PopByteOrder", files["model/LeChild.cs"]);
+        }
+
+        [Fact]
+        public void The_real_slmp_mspec_generates_without_throwing()
+        {
+            // Fail loud rather than passing vacuously outside the repo layout.
+            var repoRoot = RepoPaths.FindRepoRoot();
+            Assert.NotNull(repoRoot);
+            var mspec = Path.Combine(repoRoot!,
+                "protocols", "slmp", "src", "main", "resources",
+                "protocols", "slmp", "slmp.mspec");
+
+            var model = MspecModelBuilder.BuildFile(mspec);
+            var files = new CSharpGenerator(
+                model, "slmp", "org.apache.plc4net.drivers.slmp.readwrite").Generate();
+
+            Assert.Contains("model/SlmpMessage.cs", files.Keys);
+            Assert.Contains("model/SlmpRequestFrame3E.cs", files.Keys);
+            Assert.Contains("model/SlmpDeviceCode.cs", files.Keys);
+            Assert.Contains("PushByteOrder", files["model/SlmpMessage.cs"]);
+            Assert.DoesNotContain("PushByteOrder", files["model/SlmpRequestFrame3E.cs"]);
+            Assert.All(files.Values, src => Assert.Contains("DO NOT EDIT", src));
         }
 
         [Fact]
@@ -663,11 +824,12 @@ namespace org.apache.plc4net.test.codegen
                     + $"<ProjectReference Include=\"{SecurityElement.Escape(spiProject)}\" />"
                     + "</ItemGroup></Project>");
 
-                var start = new ProcessStartInfo("dotnet", "build generated.csproj --ignore-failed-sources --nologo")
+                var start = new ProcessStartInfo("dotnet", "build generated.csproj --ignore-failed-sources --nologo --disable-build-servers -p:UseSharedCompilation=false")
                 {
                     WorkingDirectory = temp,
                     UseShellExecute = false,
                 };
+                start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
                 using var process = Process.Start(start)!;
                 var exit = process.WaitForExitAsync();
                 if (await System.Threading.Tasks.Task.WhenAny(exit, System.Threading.Tasks.Task.Delay(60000)) != exit)

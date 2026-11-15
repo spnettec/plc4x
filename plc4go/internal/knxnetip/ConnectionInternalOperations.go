@@ -21,7 +21,6 @@ package knxnetip
 
 import (
 	"context"
-	"reflect"
 
 	driverModel "github.com/apache/plc4x/plc4go/protocols/knxnetip/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi"
@@ -266,8 +265,9 @@ func (m *Connection) sendGroupAddressReadRequest(ctx context.Context, groupAddre
 		if !ok {
 			return false
 		}
-		// Check if it's a value response for the given group address
-		return dataFrameExt.GetGroupAddress() && reflect.DeepEqual(dataFrameExt.GetSourceAddress(), groupAddress)
+		// Check if it's a value response for the given group address: the group address is the
+		// destination, the source is the device that answered.
+		return dataFrameExt.GetGroupAddress() && m.sliceEqual(dataFrameExt.GetDestinationAddress(), groupAddress)
 	}, func(message spi.Message) error {
 		tunnelingRequest := message.(driverModel.TunnelingRequest)
 		lDataInd := tunnelingRequest.GetCemi().(driverModel.LDataInd)
@@ -491,7 +491,7 @@ func (m *Connection) sendDeviceConnectionRequest(ctx context.Context, targetAddr
 		}
 		// Check if the address matches
 		ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
-		if ByteArrayToKnxAddress(ctxForModel, lDataFrameExt.GetDestinationAddress()) != targetAddress {
+		if !knxAddressEqual(ByteArrayToKnxAddress(ctxForModel, lDataFrameExt.GetDestinationAddress()), targetAddress) {
 			return false
 		}
 		apduControlContainer, ok := lDataFrameExt.GetApdu().(driverModel.ApduControlContainer)
@@ -581,15 +581,15 @@ func (m *Connection) sendDeviceDisconnectionRequest(ctx context.Context, targetA
 		ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
 		curTargetAddress := ByteArrayToKnxAddress(ctxForModel, dataFrameExt.GetDestinationAddress())
 		// Check if the address matches
-		if curTargetAddress != targetAddress {
+		if !knxAddressEqual(curTargetAddress, targetAddress) {
 			return false
 		}
 		apduControlContainer, ok := dataFrameExt.GetApdu().(driverModel.ApduControlContainer)
 		if !ok {
 			return false
 		}
-		apduControlDisconnect := apduControlContainer.GetControlApdu().(driverModel.ApduControlDisconnect)
-		return apduControlDisconnect != nil
+		_, ok = apduControlContainer.GetControlApdu().(driverModel.ApduControlDisconnect)
+		return ok
 	}, func(message spi.Message) error {
 		tunnelingRequest := message.(driverModel.TunnelingRequest)
 		lDataCon := tunnelingRequest.GetCemi().(driverModel.LDataCon)
@@ -628,7 +628,7 @@ func (m *Connection) sendDeviceDisconnectionRequest(ctx context.Context, targetA
 func (m *Connection) sendDeviceAuthentication(ctx context.Context, targetAddress driverModel.KnxAddress, authenticationLevel uint8, buildingKey []byte) (driverModel.ApduDataExtAuthorizeResponse, error) {
 	// Check if there is already a connection available,
 	// if not, create a new one.
-	connection, ok := m.DeviceConnections[targetAddress]
+	connection, ok := m.getDeviceConnection(targetAddress)
 	if !ok {
 		return nil, errors.New("not connected")
 	}
@@ -662,14 +662,14 @@ func (m *Connection) sendDeviceAuthentication(ctx context.Context, targetAddress
 		),
 	)
 
-	result := make(chan driverModel.ApduDataExtAuthorizeResponse, 1)
+	result := make(chan deviceResponse[driverModel.ApduDataExtAuthorizeResponse], 1)
 	errorResult := make(chan error, 1)
 	if err := m.messageCodec.SendRequest(ctx, "send_device_authentication", deviceAuthenticationRequest, func(message spi.Message) bool {
 		tunnelingRequest, ok := message.(driverModel.TunnelingRequest)
 		if !ok || tunnelingRequest.GetTunnelingRequestDataBlock().GetCommunicationChannelId() != m.CommunicationChannelId {
 			return false
 		}
-		lDataInd := tunnelingRequest.GetCemi().(driverModel.LDataInd)
+		lDataInd, ok := tunnelingRequest.GetCemi().(driverModel.LDataInd)
 		if !ok {
 			return false
 		}
@@ -692,10 +692,10 @@ func (m *Connection) sendDeviceAuthentication(ctx context.Context, targetAddress
 		ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
 		curTargetAddress := ByteArrayToKnxAddress(ctxForModel, dataFrameExt.GetDestinationAddress())
 		// Check if the addresses match
-		if curTargetAddress != m.ClientKnxAddress {
+		if !knxAddressEqual(curTargetAddress, m.ClientKnxAddress) {
 			return false
 		}
-		if dataFrameExt.GetSourceAddress() != targetAddress {
+		if !knxAddressEqual(dataFrameExt.GetSourceAddress(), targetAddress) {
 			return false
 		}
 		// Check if the counter matches
@@ -711,18 +711,7 @@ func (m *Connection) sendDeviceAuthentication(ctx context.Context, targetAddress
 		apduDataOther := apduDataContainer.GetDataApdu().(driverModel.ApduDataOther)
 		apduAuthorizeResponse := apduDataOther.GetExtendedApdu().(driverModel.ApduDataExtAuthorizeResponse)
 
-		// Acknowledge the receipt
-		_ = m.sendDeviceAck(ctx, targetAddress, dataFrameExt.GetApdu().GetCounter(), func(err error) {
-			// If the error flag is set, there was an error authenticating
-			if lDataInd.GetDataFrame().GetErrorFlag() {
-				errorResult <- errors.New("error authenticating at device: " + KnxAddressToString(targetAddress))
-			} else if err != nil {
-				errorResult <- errors.Wrapf(err, "error sending ack to device: %s", KnxAddressToString(targetAddress))
-			} else {
-				result <- apduAuthorizeResponse
-			}
-		})
-
+		result <- deviceResponse[driverModel.ApduDataExtAuthorizeResponse]{apduAuthorizeResponse, lDataInd.GetDataFrame().GetErrorFlag()}
 		return nil
 	}, func(err error) error {
 		// If this is a timeout, do a check if the connection requires a reconnection
@@ -738,7 +727,14 @@ func (m *Connection) sendDeviceAuthentication(ctx context.Context, targetAddress
 
 	select {
 	case response := <-result:
-		return response, nil
+		if err := m.acknowledgeDeviceResponse(ctx, targetAddress, counter); err != nil {
+			return nil, err
+		}
+		// If the error flag is set, there was an error authenticating
+		if response.errorFlag {
+			return nil, errors.New("error authenticating at device: " + KnxAddressToString(targetAddress))
+		}
+		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
 	}
@@ -772,7 +768,7 @@ func (m *Connection) sendDeviceDeviceDescriptorReadRequest(ctx context.Context, 
 		),
 	)
 
-	result := make(chan driverModel.ApduDataDeviceDescriptorResponse, 1)
+	result := make(chan deviceResponse[driverModel.ApduDataDeviceDescriptorResponse], 1)
 	errorResult := make(chan error, 1)
 	if err := m.messageCodec.SendRequest(ctx, "send_device_descriptor_read_request", deviceDescriptorReadRequest, func(message spi.Message) bool {
 		tunnelingRequest, ok := message.(driverModel.TunnelingRequest)
@@ -788,7 +784,7 @@ func (m *Connection) sendDeviceDeviceDescriptorReadRequest(ctx context.Context, 
 			return false
 		}
 		// Check if the address matches
-		if dataFrameExt.GetSourceAddress() != targetAddress {
+		if !knxAddressEqual(dataFrameExt.GetSourceAddress(), targetAddress) {
 			return false
 		}
 		// Check if the counter matches
@@ -811,18 +807,7 @@ func (m *Connection) sendDeviceDeviceDescriptorReadRequest(ctx context.Context, 
 		dataContainer := dataFrame.GetApdu().(driverModel.ApduDataContainer)
 		deviceDescriptorResponse := dataContainer.GetDataApdu().(driverModel.ApduDataDeviceDescriptorResponse)
 
-		// Acknowledge the receipt
-		_ = m.sendDeviceAck(ctx, targetAddress, dataFrame.GetApdu().GetCounter(), func(err error) {
-			// If the error flag is set, there was an error authenticating
-			if lDataInd.GetDataFrame().GetErrorFlag() {
-				errorResult <- errors.New("error reading device descriptor from device: " + KnxAddressToString(targetAddress))
-			} else if err != nil {
-				errorResult <- errors.Wrapf(err, "error sending ack to device: %s", KnxAddressToString(targetAddress))
-			} else {
-				result <- deviceDescriptorResponse
-			}
-		})
-
+		result <- deviceResponse[driverModel.ApduDataDeviceDescriptorResponse]{deviceDescriptorResponse, lDataInd.GetDataFrame().GetErrorFlag()}
 		return nil
 	}, func(err error) error {
 		// If this is a timeout, do a check if the connection requires a reconnection
@@ -838,7 +823,13 @@ func (m *Connection) sendDeviceDeviceDescriptorReadRequest(ctx context.Context, 
 
 	select {
 	case response := <-result:
-		return response, nil
+		if err := m.acknowledgeDeviceResponse(ctx, targetAddress, counter); err != nil {
+			return nil, err
+		}
+		if response.errorFlag {
+			return nil, errors.New("error reading device descriptor from device: " + KnxAddressToString(targetAddress))
+		}
+		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
 	}
@@ -875,7 +866,7 @@ func (m *Connection) sendDevicePropertyReadRequest(ctx context.Context, targetAd
 		),
 	)
 
-	result := make(chan driverModel.ApduDataExtPropertyValueResponse, 1)
+	result := make(chan deviceResponse[driverModel.ApduDataExtPropertyValueResponse], 1)
 	errorResult := make(chan error, 1)
 	if err := m.messageCodec.SendRequest(ctx, "send_device_property_read_request", propertyReadRequest, func(message spi.Message) bool {
 		tunnelingRequest, ok := message.(driverModel.TunnelingRequest)
@@ -891,7 +882,7 @@ func (m *Connection) sendDevicePropertyReadRequest(ctx context.Context, targetAd
 			return false
 		}
 		// Check if the address matches
-		if dataFrameExt.GetSourceAddress() != targetAddress {
+		if !knxAddressEqual(dataFrameExt.GetSourceAddress(), targetAddress) {
 			return false
 		}
 		// Check if the counter matches
@@ -919,18 +910,7 @@ func (m *Connection) sendDevicePropertyReadRequest(ctx context.Context, targetAd
 		dataApduOther := dataContainer.GetDataApdu().(driverModel.ApduDataOther)
 		propertyValueResponse := dataApduOther.GetExtendedApdu().(driverModel.ApduDataExtPropertyValueResponse)
 
-		// Acknowledge the receipt
-		_ = m.sendDeviceAck(ctx, targetAddress, dataFrameExt.GetApdu().GetCounter(), func(err error) {
-			// If the error flag is set, there was an error authenticating
-			if lDataInd.GetDataFrame().GetErrorFlag() {
-				errorResult <- errors.New("error reading property value from device: " + KnxAddressToString(targetAddress))
-			} else if err != nil {
-				errorResult <- errors.Wrapf(err, "error sending ack to device: %s", KnxAddressToString(targetAddress))
-			} else {
-				result <- propertyValueResponse
-			}
-		})
-
+		result <- deviceResponse[driverModel.ApduDataExtPropertyValueResponse]{propertyValueResponse, lDataInd.GetDataFrame().GetErrorFlag()}
 		return nil
 	}, func(err error) error {
 		// If this is a timeout, do a check if the connection requires a reconnection
@@ -946,7 +926,13 @@ func (m *Connection) sendDevicePropertyReadRequest(ctx context.Context, targetAd
 
 	select {
 	case response := <-result:
-		return response, nil
+		if err := m.acknowledgeDeviceResponse(ctx, targetAddress, counter); err != nil {
+			return nil, err
+		}
+		if response.errorFlag {
+			return nil, errors.New("error reading property value from device: " + KnxAddressToString(targetAddress))
+		}
+		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
 	}
@@ -983,7 +969,7 @@ func (m *Connection) sendDevicePropertyDescriptionReadRequest(ctx context.Contex
 		),
 	)
 
-	result := make(chan driverModel.ApduDataExtPropertyDescriptionResponse, 1)
+	result := make(chan deviceResponse[driverModel.ApduDataExtPropertyDescriptionResponse], 1)
 	errorResult := make(chan error, 1)
 	if err := m.messageCodec.SendRequest(
 		ctx,
@@ -1003,7 +989,7 @@ func (m *Connection) sendDevicePropertyDescriptionReadRequest(ctx context.Contex
 				return false
 			}
 			// Check if the address matches
-			if dataFrameExt.GetSourceAddress() != targetAddress {
+			if !knxAddressEqual(dataFrameExt.GetSourceAddress(), targetAddress) {
 				return false
 			}
 			// Check if the counter matches
@@ -1032,18 +1018,7 @@ func (m *Connection) sendDevicePropertyDescriptionReadRequest(ctx context.Contex
 			dataApduOther := dataContainer.GetDataApdu().(driverModel.ApduDataOther)
 			propertyDescriptionResponse := dataApduOther.GetExtendedApdu().(driverModel.ApduDataExtPropertyDescriptionResponse)
 
-			// Acknowledge the receipt
-			_ = m.sendDeviceAck(ctx, targetAddress, dataFrameExt.GetApdu().GetCounter(), func(err error) {
-				// If the error flag is set, there was an error authenticating
-				if lDataInd.GetDataFrame().GetErrorFlag() {
-					errorResult <- errors.Errorf("error reading property description from device: %s", KnxAddressToString(targetAddress))
-				} else if err != nil {
-					errorResult <- errors.Wrapf(err, "error sending ack to device: %s", KnxAddressToString(targetAddress))
-				} else {
-					result <- propertyDescriptionResponse
-				}
-			})
-
+			result <- deviceResponse[driverModel.ApduDataExtPropertyDescriptionResponse]{propertyDescriptionResponse, lDataInd.GetDataFrame().GetErrorFlag()}
 			return nil
 		},
 		func(err error) error {
@@ -1061,7 +1036,13 @@ func (m *Connection) sendDevicePropertyDescriptionReadRequest(ctx context.Contex
 
 	select {
 	case response := <-result:
-		return response, nil
+		if err := m.acknowledgeDeviceResponse(ctx, targetAddress, counter); err != nil {
+			return nil, err
+		}
+		if response.errorFlag {
+			return nil, errors.Errorf("error reading property description from device: %s", KnxAddressToString(targetAddress))
+		}
+		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
 	}
@@ -1097,7 +1078,7 @@ func (m *Connection) sendDeviceMemoryReadRequest(ctx context.Context, targetAddr
 		),
 	)
 
-	result := make(chan driverModel.ApduDataMemoryResponse, 1)
+	result := make(chan deviceResponse[driverModel.ApduDataMemoryResponse], 1)
 	errorResult := make(chan error, 1)
 	if err := m.messageCodec.SendRequest(
 		ctx,
@@ -1127,7 +1108,7 @@ func (m *Connection) sendDeviceMemoryReadRequest(ctx context.Context, targetAddr
 			}
 
 			// Check if the address matches
-			if dataFrameExt.GetSourceAddress() != targetAddress {
+			if !knxAddressEqual(dataFrameExt.GetSourceAddress(), targetAddress) {
 				return false
 			}
 			// Check if the counter matches
@@ -1143,18 +1124,7 @@ func (m *Connection) sendDeviceMemoryReadRequest(ctx context.Context, targetAddr
 			dataContainer := dataFrameExt.GetApdu().(driverModel.ApduDataContainer)
 			dataApduMemoryResponse := dataContainer.GetDataApdu().(driverModel.ApduDataMemoryResponse)
 
-			// Acknowledge the receipt
-			_ = m.sendDeviceAck(ctx, targetAddress, dataFrameExt.GetApdu().GetCounter(), func(err error) {
-				// If the error flag is set, there was an error authenticating
-				if lDataInd.GetDataFrame().GetErrorFlag() {
-					errorResult <- errors.Errorf("error reading memory from device: %s", KnxAddressToString(targetAddress))
-				} else if err != nil {
-					errorResult <- errors.Errorf("error sending ack to device: %s", KnxAddressToString(targetAddress))
-				} else {
-					result <- dataApduMemoryResponse
-				}
-			})
-
+			result <- deviceResponse[driverModel.ApduDataMemoryResponse]{dataApduMemoryResponse, lDataInd.GetDataFrame().GetErrorFlag()}
 			return nil
 		},
 		func(err error) error {
@@ -1172,9 +1142,47 @@ func (m *Connection) sendDeviceMemoryReadRequest(ctx context.Context, targetAddr
 
 	select {
 	case response := <-result:
-		return response, nil
+		if err := m.acknowledgeDeviceResponse(ctx, targetAddress, counter); err != nil {
+			return nil, err
+		}
+		if response.errorFlag {
+			return nil, errors.Errorf("error reading memory from device: %s", KnxAddressToString(targetAddress))
+		}
+		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	}
+}
+
+// deviceResponse is a T_Data_Connected response of a device, handed from the expectation
+// handler to the request waiting for it.
+type deviceResponse[T any] struct {
+	response  T
+	errorFlag bool
+}
+
+// acknowledgeDeviceResponse sends the T_ACK for a T_Data_Connected response of a device and waits
+// for the gateway to confirm it. It must never be called from an expectation handler: those run
+// on the codec worker while it holds the expectation lock, which sending a request needs, so the
+// worker would wait for itself, and with it every tunnelling ACK the gateway waits for.
+func (m *Connection) acknowledgeDeviceResponse(ctx context.Context, targetAddress driverModel.KnxAddress, counter uint8) error {
+	ackResult := make(chan error, 1)
+	if err := m.sendDeviceAck(ctx, targetAddress, counter, func(err error) {
+		select {
+		case ackResult <- err:
+		default:
+		}
+	}); err != nil {
+		return errors.Wrapf(err, "error sending ack to device: %s", KnxAddressToString(targetAddress))
+	}
+	select {
+	case err := <-ackResult:
+		if err != nil {
+			return errors.Wrapf(err, "error sending ack to device: %s", KnxAddressToString(targetAddress))
+		}
+		return nil
+	case <-ctx.Done():
+		return errors.Wrapf(ctx.Err(), "error sending ack to device: %s", KnxAddressToString(targetAddress))
 	}
 }
 
@@ -1218,12 +1226,12 @@ func (m *Connection) sendDeviceAck(ctx context.Context, targetAddress driverMode
 				return false
 			}
 			// Check if the addresses match
-			if dataFrameExt.GetSourceAddress() != m.ClientKnxAddress {
+			if !knxAddressEqual(dataFrameExt.GetSourceAddress(), m.ClientKnxAddress) {
 				return false
 			}
 			ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
 			curTargetAddress := ByteArrayToKnxAddress(ctxForModel, dataFrameExt.GetDestinationAddress())
-			if curTargetAddress != targetAddress {
+			if !knxAddressEqual(curTargetAddress, targetAddress) {
 				return false
 			}
 			// Check if the counter matches

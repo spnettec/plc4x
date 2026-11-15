@@ -227,6 +227,348 @@ namespace org.apache.plc4net.spi.test.generation
             Assert.Contains("Not enough data", ex.Message);
         }
 
+        // ── little-endian byte order ────────────────────────────
+
+        private static ReadBuffer LittleEndianReader(Action<WriteBuffer> write)
+        {
+            var wb = new WriteBuffer();
+            wb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            write(wb);
+            wb.PopByteOrder();
+            var rb = new ReadBuffer(wb.GetBytes());
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            return rb;
+        }
+
+        [Fact]
+        public void Default_byte_order_is_still_big_endian()
+        {
+            // No push at all - every existing S7 / Modbus call site. Locks in
+            // that adding the byte-order stack changed nothing by default.
+            var rb = new ReadBuffer(new byte[] { 0x12, 0x34 });
+
+            Assert.Equal((ushort)0x1234, rb.ReadUshort("", 16));
+        }
+
+        [Fact]
+        public void Little_endian_16_bit_unsigned_is_read_off_the_wire_byte_reversed()
+        {
+            // 0x34, 0x12 little-endian is 0x1234, not 0x3412 - a wrong
+            // direction swap or a no-op would both produce a different value.
+            var rb = new ReadBuffer(new byte[] { 0x34, 0x12 });
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+
+            Assert.Equal((ushort)0x1234, rb.ReadUshort("", 16));
+        }
+
+        [Fact]
+        public void Little_endian_24_bit_unsigned_reverses_exactly_three_bytes()
+        {
+            // SLMP's device number: 3 bytes, little-endian. The unused high
+            // byte of the uint must not end up in the swap.
+            var rb = new ReadBuffer(new byte[] { 0x03, 0x02, 0x01 });
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+
+            Assert.Equal(0x010203u, rb.ReadUint("", 24));
+        }
+
+        [Fact]
+        public void Little_endian_32_bit_and_64_bit_unsigned_reverse_their_whole_width()
+        {
+            var rb32 = new ReadBuffer(new byte[] { 0x04, 0x03, 0x02, 0x01 });
+            rb32.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            Assert.Equal(0x01020304u, rb32.ReadUint("", 32));
+
+            var rb64 = new ReadBuffer(new byte[] { 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01 });
+            rb64.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            Assert.Equal(0x0102030405060708u, rb64.ReadUlong("", 64));
+        }
+
+        [Fact]
+        public void Little_endian_8_bit_fields_are_unaffected()
+        {
+            // A single byte has no order to reverse.
+            var rb = new ReadBuffer(new byte[] { 0xAB });
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+
+            Assert.Equal((byte)0xAB, rb.ReadByte("", 8));
+        }
+
+        [Theory]
+        [InlineData((ushort)0x1234)]
+        [InlineData((ushort)0)]
+        [InlineData(ushort.MaxValue)]
+        public void Little_endian_16_bit_unsigned_round_trips(ushort value)
+        {
+            var rb = LittleEndianReader(wb => wb.WriteUshort("", 16, value));
+
+            Assert.Equal(value, rb.ReadUshort("", 16));
+        }
+
+        [Theory]
+        [InlineData(0x010203u)]
+        [InlineData(0u)]
+        [InlineData(0xFFFFFFu)]
+        public void Little_endian_24_bit_unsigned_round_trips(uint value)
+        {
+            var rb = LittleEndianReader(wb => wb.WriteUint("", 24, value));
+
+            Assert.Equal(value, rb.ReadUint("", 24));
+        }
+
+        [Fact]
+        public void Little_endian_write_then_default_read_produces_the_reversed_wire_bytes()
+        {
+            // Proves the WriteBuffer side swaps too, independently of ReadBuffer:
+            // write 0x1234 little-endian, then read the raw wire bytes back
+            // big-endian (no push) and see them reversed.
+            var wb = new WriteBuffer();
+            wb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            wb.WriteUshort("", 16, 0x1234);
+            wb.PopByteOrder();
+
+            Assert.Equal(new byte[] { 0x34, 0x12 }, wb.GetBytes());
+        }
+
+        [Theory]
+        [InlineData(-1, 16)]
+        [InlineData(-2, 16)]
+        [InlineData(short.MinValue, 16)]
+        [InlineData(1, 24)]
+        [InlineData(-1, 24)]
+        public void Little_endian_signed_fields_round_trip_sign_extended(int value, int bitLength)
+        {
+            var rb = LittleEndianReader(wb => wb.WriteInt("", bitLength, value));
+
+            Assert.Equal(value, rb.ReadInt("", bitLength));
+        }
+
+        [Fact]
+        public void Little_endian_negative_16_bit_signed_is_read_off_the_wire_byte_reversed()
+        {
+            // -2 as a 16 bit two's-complement value is 0xFFFE; little-endian on
+            // the wire that is [0xFE, 0xFF] - the low byte first.
+            var rb = new ReadBuffer(new byte[] { 0xFE, 0xFF });
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+
+            Assert.Equal(-2, rb.ReadInt("", 16));
+        }
+
+        [Fact]
+        public void Pop_restores_the_byte_order_the_matching_push_replaced()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x34, 0x12, 0x12, 0x34 });
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            Assert.Equal((ushort)0x1234, rb.ReadUshort("", 16)); // little-endian
+            rb.PopByteOrder();
+
+            Assert.Equal((ushort)0x1234, rb.ReadUshort("", 16)); // back to default big-endian
+        }
+
+        [Theory]
+        [InlineData(0x00000000u, "00000000", "00000000")]
+        [InlineData(0x80000000u, "00000080", "80000000")]
+        [InlineData(0x3FC00000u, "0000C03F", "3FC00000")]
+        [InlineData(0xC1B00000u, "0000B0C1", "C1B00000")]
+        [InlineData(0x00000001u, "01000000", "00000001")]
+        [InlineData(0x00800000u, "00008000", "00800000")]
+        [InlineData(0x7F7FFFFFu, "FFFF7F7F", "7F7FFFFF")]
+        [InlineData(0x7F800000u, "0000807F", "7F800000")]
+        [InlineData(0xFF800000u, "000080FF", "FF800000")]
+        [InlineData(0x7FC12345u, "4523C17F", "7FC12345")]
+        public void Float32_matches_fixed_wire_vectors_in_both_byte_orders(
+            uint bits, string littleEndianHex, string bigEndianHex)
+        {
+            foreach (var order in new[] { ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN })
+            {
+                var wire = Convert.FromHexString(order == ByteOrder.LITTLE_ENDIAN ? littleEndianHex : bigEndianHex);
+                var rb = new ReadBuffer(wire);
+                rb.PushByteOrder(order);
+                Assert.Equal(bits, unchecked((uint)BitConverter.SingleToInt32Bits(rb.ReadFloat("", 32))));
+                Assert.Equal(32, rb.GetPos());
+
+                var wb = new WriteBuffer();
+                wb.PushByteOrder(order);
+                wb.WriteFloat("", 32, BitConverter.Int32BitsToSingle(unchecked((int)bits)));
+                Assert.Equal(wire, wb.GetBytes());
+                Assert.Equal(32, wb.GetPos());
+            }
+        }
+
+        [Theory]
+        [InlineData(0x0000000000000000UL, "0000000000000000", "0000000000000000")]
+        [InlineData(0x8000000000000000UL, "0000000000000080", "8000000000000000")]
+        [InlineData(0x3FF8000000000000UL, "000000000000F83F", "3FF8000000000000")]
+        [InlineData(0xC036000000000000UL, "00000000000036C0", "C036000000000000")]
+        [InlineData(0x0000000000000001UL, "0100000000000000", "0000000000000001")]
+        [InlineData(0x0010000000000000UL, "0000000000001000", "0010000000000000")]
+        [InlineData(0x7FEFFFFFFFFFFFFFUL, "FFFFFFFFFFFFEF7F", "7FEFFFFFFFFFFFFF")]
+        [InlineData(0x7FF0000000000000UL, "000000000000F07F", "7FF0000000000000")]
+        [InlineData(0xFFF0000000000000UL, "000000000000F0FF", "FFF0000000000000")]
+        [InlineData(0x7FF8123456789ABCUL, "BC9A78563412F87F", "7FF8123456789ABC")]
+        public void Double64_matches_fixed_wire_vectors_in_both_byte_orders(
+            ulong bits, string littleEndianHex, string bigEndianHex)
+        {
+            foreach (var order in new[] { ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN })
+            {
+                var wire = Convert.FromHexString(order == ByteOrder.LITTLE_ENDIAN ? littleEndianHex : bigEndianHex);
+                var rb = new ReadBuffer(wire);
+                rb.PushByteOrder(order);
+                Assert.Equal(bits, unchecked((ulong)BitConverter.DoubleToInt64Bits(rb.ReadDouble("", 64))));
+                Assert.Equal(64, rb.GetPos());
+
+                var wb = new WriteBuffer();
+                wb.PushByteOrder(order);
+                wb.WriteDouble("", 64, BitConverter.Int64BitsToDouble(unchecked((long)bits)));
+                Assert.Equal(wire, wb.GetBytes());
+                Assert.Equal(64, wb.GetPos());
+            }
+        }
+
+        [Theory]
+        [InlineData(ByteOrder.LITTLE_ENDIAN, "0000C03F")]
+        [InlineData(ByteOrder.BIG_ENDIAN, "3FC00000")]
+        public void Double_at_32_bits_uses_float_wire_encoding(ByteOrder order, string hex)
+        {
+            var wire = Convert.FromHexString(hex);
+            var rb = new ReadBuffer(wire);
+            rb.PushByteOrder(order);
+            Assert.Equal(1.5d, rb.ReadDouble("", 32));
+            Assert.Equal(32, rb.GetPos());
+
+            var wb = new WriteBuffer();
+            wb.PushByteOrder(order);
+            wb.WriteDouble("", 32, 1.5d);
+            Assert.Equal(wire, wb.GetBytes());
+            Assert.Equal(32, wb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(0.0d, 0x00000000u)]
+        [InlineData(-0.0d, 0x80000000u)]
+        [InlineData(double.PositiveInfinity, 0x7F800000u)]
+        [InlineData(double.NegativeInfinity, 0xFF800000u)]
+        [InlineData(double.MaxValue, 0x7F800000u)]
+        [InlineData(double.MinValue, 0xFF800000u)]
+        [InlineData(double.Epsilon, 0x00000000u)]
+        [InlineData(-double.Epsilon, 0x80000000u)]
+        [InlineData(0.3333333333333333d, 0x3EAAAAABu)]
+        [InlineData(-0.3333333333333333d, 0xBEAAAAABu)]
+        [InlineData(1e-40d, 0x000116C2u)]
+        [InlineData(-1e-40d, 0x800116C2u)]
+        public void Double_at_32_bits_preserves_float_conversion_semantics(double value, uint expectedBits)
+        {
+            foreach (var order in new[] { ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN })
+            {
+                // Expected bits are fixed independently of the double-to-float cast under test.
+                var wire = new byte[4];
+                for (var i = 0; i < wire.Length; i++)
+                {
+                    var shift = order == ByteOrder.LITTLE_ENDIAN ? i * 8 : (3 - i) * 8;
+                    wire[i] = (byte)(expectedBits >> shift);
+                }
+                var wb = new WriteBuffer();
+                wb.PushByteOrder(order);
+                wb.WriteDouble("", 32, value);
+                Assert.Equal(wire, wb.GetBytes());
+                Assert.Equal(32, wb.GetPos());
+
+                var rb = new ReadBuffer(wire);
+                rb.PushByteOrder(order);
+                var expected = (double)BitConverter.Int32BitsToSingle(unchecked((int)expectedBits));
+                Assert.Equal(BitConverter.DoubleToInt64Bits(expected),
+                    BitConverter.DoubleToInt64Bits(rb.ReadDouble("", 32)));
+                Assert.Equal(32, rb.GetPos());
+            }
+        }
+
+        [Theory]
+        [InlineData(ByteOrder.LITTLE_ENDIAN, "4523C17F")]
+        [InlineData(ByteOrder.BIG_ENDIAN, "7FC12345")]
+        public void Double_at_32_bits_converts_nan_without_requiring_payload_preservation(ByteOrder order, string hex)
+        {
+            var rb = new ReadBuffer(Convert.FromHexString(hex));
+            rb.PushByteOrder(order);
+            Assert.True(double.IsNaN(rb.ReadDouble("", 32)));
+            Assert.Equal(32, rb.GetPos());
+
+            var wb = new WriteBuffer();
+            wb.PushByteOrder(order);
+            wb.WriteDouble("", 32, double.NaN);
+            Assert.Equal(32, wb.GetPos());
+            var wire = wb.GetBytes();
+            if (order == ByteOrder.LITTLE_ENDIAN)
+            {
+                Array.Reverse(wire);
+            }
+            var bits = ((uint)wire[0] << 24) | ((uint)wire[1] << 16) | ((uint)wire[2] << 8) | wire[3];
+            Assert.Equal(0x7F800000u, bits & 0x7F800000u);
+            Assert.NotEqual(0u, bits & 0x007FFFFFu);
+        }
+
+        [Fact]
+        public void Floating_point_byte_order_scopes_restore_the_default()
+        {
+            var wb = new WriteBuffer();
+            wb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            wb.WriteFloat("", 32, 1.5f);
+            wb.PushByteOrder(ByteOrder.BIG_ENDIAN);
+            wb.WriteDouble("", 64, 1.5d);
+            wb.PopByteOrder();
+            wb.WriteDouble("", 64, 1.5d);
+            wb.PopByteOrder();
+            wb.WriteFloat("", 32, 1.5f);
+            var wire = Convert.FromHexString("0000C03F3FF8000000000000000000000000F83F3FC00000");
+            Assert.Equal(wire, wb.GetBytes());
+
+            var rb = new ReadBuffer(wire);
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+            Assert.Equal(1.5f, rb.ReadFloat("", 32));
+            rb.PushByteOrder(ByteOrder.BIG_ENDIAN);
+            Assert.Equal(1.5d, rb.ReadDouble("", 64));
+            rb.PopByteOrder();
+            Assert.Equal(1.5d, rb.ReadDouble("", 64));
+            rb.PopByteOrder();
+            Assert.Equal(1.5f, rb.ReadFloat("", 32));
+            Assert.Equal(192, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(ByteOrder.LITTLE_ENDIAN)]
+        [InlineData(ByteOrder.BIG_ENDIAN)]
+        public void Truncated_floating_point_reads_fail_without_consuming_data(ByteOrder order)
+        {
+            var rb32 = new ReadBuffer(new byte[3]);
+            rb32.PushByteOrder(order);
+            Assert.Throws<ParseException>(() => rb32.ReadFloat("", 32));
+            Assert.Throws<ParseException>(() => rb32.ReadDouble("", 32));
+            Assert.Equal(0, rb32.GetPos());
+            var rb64 = new ReadBuffer(new byte[7]);
+            rb64.PushByteOrder(order);
+            Assert.Throws<ParseException>(() => rb64.ReadDouble("", 64));
+            Assert.Equal(0, rb64.GetPos());
+        }
+
+        [Fact]
+        public void Little_endian_knx_float_remains_unsupported_without_consuming_data()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x41, 0xB0, 0x00, 0x00 });
+            rb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+
+            Assert.Throws<NotImplementedException>(() => rb.ReadFloat("", 16));
+            Assert.Equal(0, rb.GetPos());
+        }
+
+        [Fact]
+        public void Little_endian_knx_float_write_remains_unsupported_without_emitting_data()
+        {
+            var wb = new WriteBuffer();
+            wb.PushByteOrder(ByteOrder.LITTLE_ENDIAN);
+
+            Assert.Throws<NotImplementedException>(() => wb.WriteFloat("", 16, 1.0f));
+            Assert.Equal(0, wb.GetPos());
+        }
+
         [Fact]
         public void A_window_reads_the_selected_bytes_without_crossing_its_end()
         {

@@ -8,6 +8,17 @@ New Features
 Incompatible changes
 --------------------
 
+- YOFC's PROFINET GSDML readers and event-pump XML configuration use the JDK XML
+  parser. Event-pump JSON uses plc4j-spi-utils and YAML uses snakeyaml-engine;
+  legacy file layouts, Unicode names and stream encodings remain readable.
+  Unused Jackson XML/Woodstox management and S7/EIP annotation declarations
+  have been removed. Jackson 3 remains required by the audit log's compatible
+  annotation/redaction projection and the retained legacy scraper.
+- The ctrlX copied OpenAPI/Apache HTTP client was replaced with JDK HTTP/1.1
+  and explicit TLS trust. Hostname relaxation preserves extended connection
+  policy; closing an owned client cancels pending reads instead of waiting
+  indefinitely for a device. Existing unsupported capability metadata remains.
+
 - Removed OsgiTransportManager from plc4j-transports-api. The
   declarative-services component never had any transports to
   bind; drivers in OSGi now resolve transports through the

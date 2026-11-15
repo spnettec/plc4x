@@ -87,6 +87,20 @@ class SecretParametersTest {
         assertTrue(SecretParameters.namesFor(null).isEmpty());
     }
 
+    static class DerivedCredentials extends Credentials {
+        @Secret
+        public byte[] getDecodedKey() {
+            throw new AssertionError("Metadata lookup must not read a secret");
+        }
+    }
+
+    @Test
+    void derivedAccessorMarkingsAreRuntimeVisibleWithoutInventingUrlParameters() throws Exception {
+        assertTrue(DerivedCredentials.class.getMethod("getDecodedKey").isAnnotationPresent(Secret.class));
+        assertEquals(namesOf(Credentials.class), namesOf(DerivedCredentials.class));
+        assertEquals(SecretParameters.fieldsOf(Credentials.class), SecretParameters.fieldsOf(DerivedCredentials.class));
+    }
+
     private static Set<String> namesOf(Class<?> type) {
         return SecretParameters.namesFor(type);
     }
