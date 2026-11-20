@@ -31,19 +31,17 @@ namespace org.apache.plc4net.test.slmp
     public class SlmpRandomReadRegressionTests
     {
         [Fact]
-        public async Task Array_blocks_and_explicit_single_ranges_keep_batch_semantics_and_result_order()
+        public async Task Array_blocks_and_explicit_single_ranges_keep_list_semantics_and_result_order()
         {
             using var transport = NewTransport();
             using var connection = NewConnection(transport);
             var server = Task.Run(() =>
             {
+                var blocks = transport.WaitForWrittenData(29, 5000);
+                transport.InjectTestData(Response(0, Convert.FromHexString("00000040000040401400")));
                 var random = transport.WaitForWrittenData(25, 5000);
                 transport.InjectTestData(Response(0, Convert.FromHexString("1E000000803F")));
-                var wide = transport.WaitForWrittenData(21, 5000);
-                transport.InjectTestData(Response(0, Convert.FromHexString("0000004000004040")));
-                var explicitRange = transport.WaitForWrittenData(21, 5000);
-                transport.InjectTestData(Response(0, Convert.FromHexString("1400")));
-                return (random, wide, explicitRange);
+                return (blocks, random);
             });
             var response = Assert.IsType<DefaultPlcReadResponse>(await connection.ReadRequestBuilder!
                 .AddTagAddress("wide", "D10[0..1]:REAL")
@@ -57,12 +55,11 @@ namespace org.apache.plc4net.test.slmp
             Assert.True(response.GetValue("range")!.IsList());
             Assert.Equal(20, response.GetValue("range")!.GetList().Single().GetInt());
             Assert.Equal(30, response.GetValue("word")!.GetInt());
+            Assert.Equal(0x0406, Command(frames.blocks));
+            Assert.Equal(Convert.FromHexString("02000A0000A80400140000A80100"), frames.blocks.AsSpan(15).ToArray());
             Assert.Equal(0x0403, Command(frames.random));
             Assert.Equal(new byte[] { 1, 1 }, frames.random.AsSpan(15, 2).ToArray());
-            Assert.Equal(0x0401, Command(frames.wide));
-            Assert.Equal(Convert.FromHexString("0A0000A80400"), frames.wide.AsSpan(15, 6).ToArray());
-            Assert.Equal(0x0401, Command(frames.explicitRange));
-            Assert.Equal(Convert.FromHexString("140000A80100"), frames.explicitRange.AsSpan(15, 6).ToArray());
+            Assert.Empty(transport.GetAllWrittenData());
         }
 
         [Fact]
