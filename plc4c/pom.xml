@@ -38,12 +38,7 @@
         <option.with-proxies>OFF</option.with-proxies>
     </properties>
     <build>
-        <sources>
-            <source>
-                <scope>main</scope>
-                <directory>${project.basedir}</directory>
-            </source>
-        </sources>
+        <sourceDirectory>${project.basedir}</sourceDirectory>
         <plugins>
             <plugin>
                 <groupId>com.googlecode.maven-download-plugin</groupId>

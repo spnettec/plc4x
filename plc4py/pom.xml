@@ -35,16 +35,8 @@
         <option.with-proxies>OFF</option.with-proxies>
     </properties>
     <build>
-        <sources>
-            <source>
-                <scope>main</scope>
-                <directory>src/main/python</directory>
-            </source>
-            <source>
-                <scope>test</scope>
-                <directory>src/test/python</directory>
-            </source>
-        </sources>
+        <sourceDirectory>src/main/python</sourceDirectory>
+        <testSourceDirectory>src/test/python</testSourceDirectory>
         <plugins>
             <!-- Unpack the protocol spec -->
             <plugin>
