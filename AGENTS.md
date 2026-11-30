@@ -1,6 +1,6 @@
 # AGENTS.md — plc4x-yofc
 
-YOFC 维护的 Apache PLC4X fork（默认 `heyoulin` 分支，~1118+ commit ahead of `apache/develop`）。下游 `yofc-iot` 通过 `~/.m2` 消费 `plc4j-*` artifact。
+YOFC 维护的 Apache PLC4X fork（分支 `heyoulin-kura`；2026-11-29 核实领先 `apache/develop` 1220 个提交、落后 0）。下游 `yofc-iot` 通过同一个 Maven 缓存消费 `plc4j-*` artifact（版本 `2.0.0.B-SNAPSHOT`）。
 
 ## Build
 
@@ -238,7 +238,7 @@ YOFC 自建的 PLC4X 代理服务器（`plc4j/tools/plc4x-server`），基于 Ne
 - 远端：`origin` = `apache/plc4x`，`heyoulin` = `spnettec/plc4x`（YOFC fork）
 - 工作流：`git fetch origin && git merge origin/develop`（**不要 rebase**——历史里全是 merge commit）
 - 常见冲突类型：`protocols/bacnetip/.../bacnet-vendorids.mspec` 这类注册表型表追加，upstream 追加新 vendor，YOFC 那侧空白 → take-theirs。同时取上游对应的 Java/Go 生成产物
-- merge 完跑一次完整 root build + `git status` clean 验证 → push：`git push heyoulin heyoulin`
+- merge 完跑一次完整 root build + `git status` clean 验证 → push：`git push heyoulin heyoulin-kura`
 
 ### 版本号约定
 
