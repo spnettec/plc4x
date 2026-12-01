@@ -79,6 +79,8 @@ func ${type.name}ParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffe
 	_ = log
 	readBuffer.PullContext("${type.name}")
 	switch {
+	<#assign hasDefaultReadCase=false>
+	<#assign allReadCasesReturn=true>
 	<#list type.switchField.orElseThrow().cases as case>
 		<@compress single_line=true>
         <#if case.discriminatorValueTerms?has_content>
@@ -107,7 +109,7 @@ func ${type.name}ParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffe
 				<#sep> && </#sep>
 			</#list>
 		<#else>
-			default
+			default<#assign hasDefaultReadCase=true>
 		</#if>: // ${case.name}
 		</@compress>
 		<#assign valueDefined=false>
@@ -247,12 +249,16 @@ func ${type.name}ParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffe
 			readBuffer.CloseContext("${type.name}")
                 <#if helper.hasFieldsWithNames(case.fields, "milliseconds")>
 			return values.NewPlcTIMEFromMilliseconds(int64(milliseconds)), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "LTIME">
 			readBuffer.CloseContext("${type.name}")
                 <#if helper.hasFieldsWithNames(case.fields, "nanoseconds")>
 			return values.NewPlcLTIMEFromNanoseconds(nanoseconds), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "DATE">
@@ -263,24 +269,32 @@ func ${type.name}ParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffe
 			return values.NewPlcDATEFromDaysSinceEpoch(daysSinceEpoch), nil
                 <#elseif helper.hasFieldsWithNames(case.fields, "daysSinceSiemensEpoch")>
 			return values.NewPlcDATEFromDaysSinceSiemensEpoch(daysSinceSiemensEpoch), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "LDATE">
 			readBuffer.CloseContext("${type.name}")
                 <#if helper.hasFieldsWithNames(case.fields, "nanosecondsSinceEpoch")>
 			return values.NewPlcLDATEFromNanosecondsSinceEpoch(uint64(nanosecondsSinceEpoch)), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "TIME_OF_DAY">
 			readBuffer.CloseContext("${type.name}")
                 <#if helper.hasFieldsWithNames(case.fields, "millisecondsSinceMidnight")>
 			return values.NewPlcTIME_OF_DAYFromMillisecondsSinceMidnight(millisecondsSinceMidnight), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "LTIME_OF_DAY">
 			readBuffer.CloseContext("${type.name}")
                 <#if helper.hasFieldsWithNames(case.fields, "nanosecondsSinceMidnight")>
 			return values.NewPlcLTIME_OF_DAYFromNanosecondsSinceMidnight(nanosecondsSinceMidnight), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "DATE_AND_TIME">
@@ -289,6 +303,8 @@ func ${type.name}ParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffe
 			return values.NewPlcDATA_AND_TIMEFromSegments(uint32(year), uint32(month), uint32(day), uint32(hour), uint32(minutes), uint32(seconds), uint32(nanoseconds)), nil
                 <#elseif helper.hasFieldsWithNames(case.fields, "secondsSinceEpoch")>
 			return values.NewPlcDATA_AND_TIMEFromSecondsSinceEpoch(secondsSinceEpoch), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "DATE_AND_LTIME">
@@ -297,12 +313,16 @@ func ${type.name}ParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffe
 			return values.NewPlcDATA_AND_LTIMEFromSegments(uint32(year), uint32(month), uint32(day), uint32(hour), uint32(minutes), uint32(seconds), uint32(nanoseconds)), nil
                 <#elseif helper.hasFieldsWithNames(case.fields, "nanosecondsSinceEpoch")>
 			return values.NewPlcDATA_AND_LTIMEFromNanosecondsSinceEpoch(nanosecondsSinceEpoch), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
             <#case "LDATE_AND_TIME">
 			readBuffer.CloseContext("${type.name}")
                 <#if helper.hasFieldsWithNames(case.fields, "nanosecondsSinceEpoch")>
 			return values.NewPlcLDATE_AND_TIMEFromNanosecondsSinceEpoch(uint64(nanosecondsSinceEpoch)), nil
+                <#else>
+                    <#assign allReadCasesReturn=false>
                 </#if>
                 <#break>
 			<#case "Struct">
@@ -323,8 +343,10 @@ func ${type.name}ParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffe
 		</#switch>
 	</#list>
 	}
+	<#if !hasDefaultReadCase || !allReadCasesReturn>
     // TODO: add more info which type it is actually
 	return nil, errors.New("unsupported type")<@emitImport import="github.com/apache/plc4x/plc4go/spi/errors" />
+	</#if>
 }
 
 func ${type.name}Serialize(value api.PlcValue<#if parserArguments?has_content>, <#list parserArguments as parserArgument>${parserArgument.name} <#if parserArgument.type.isNonSimpleTypeReference() && !parserArgument.type.isEnumTypeReference()>I</#if>${helper.getLanguageTypeNameForTypeReference(parserArgument.type)}<#sep>, </#sep></#list></#if>) ([]byte, error) {

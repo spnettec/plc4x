@@ -841,8 +841,6 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		readBuffer.CloseContext("KnxProperty")
 		return value, nil
 	}
-	// TODO: add more info which type it is actually
-	return nil, errors.New("unsupported type")
 }
 
 func KnxPropertySerialize(value api.PlcValue, propertyType KnxPropertyDataType, dataLengthInBytes uint8) ([]byte, error) {

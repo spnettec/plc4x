@@ -104,3 +104,17 @@ func TestKnxPropertyVersionStructCodec(t *testing.T) {
 		t.Fatalf("encoded %x, want %x", encoded, frame)
 	}
 }
+
+func TestKnxPropertyGenericDataUsesRawFallback(t *testing.T) {
+	frame := []byte{0xa5, 0x80}
+	parsed, err := KnxPropertyParse(context.Background(), frame, KnxPropertyDataType_PDT_GENERIC_02, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.IsRaw() {
+		t.Fatalf("expected raw property bytes, got %T", parsed)
+	}
+	if !bytes.Equal(frame, parsed.GetRaw()) {
+		t.Fatalf("decoded %x, want %x", parsed.GetRaw(), frame)
+	}
+}

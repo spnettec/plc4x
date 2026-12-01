@@ -30,7 +30,7 @@
             [simple    int 8            multiplier ]
             [simple   uint 8            msb        ]
             [simple   uint 8            lsb        ]
-            [virtual  uint 16           rawValue    'msb<<8|lsb'            ]
+            [virtual  uint 16           rawValue    'msb*256+lsb'            ]
             [virtual  float 64          value       'rawValue*multiplier*10']
         ]
     ]
