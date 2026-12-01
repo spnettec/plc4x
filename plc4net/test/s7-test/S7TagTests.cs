@@ -105,6 +105,41 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(size, S7Tag.Parse(address).SizeInBytes);
         }
 
+        [Fact]
+        public void A_fixed_string_keeps_its_declared_length_in_both_tag_forms()
+        {
+            var parsed = S7Tag.Parse("%DB1:10:STRING(4)");
+            var constructed = new S7Tag(MemoryArea.DATA_BLOCKS, 1, 10, 0, TransportSize.STRING, 4);
+
+            Assert.Equal(4, parsed.StringLength);
+            Assert.Equal(6, parsed.SizeInBytes);
+            Assert.Equal(parsed.ToString(), constructed.ToString());
+            Assert.Equal(parsed.StringLength, S7Tag.Parse(parsed.ToString()).StringLength);
+        }
+
+        [Fact]
+        public void A_fixed_wstring_keeps_its_declared_length_and_byte_size_in_both_tag_forms()
+        {
+            var parsed = S7Tag.Parse("%DB1:10:WSTRING(4)");
+            var constructed = new S7Tag(MemoryArea.DATA_BLOCKS, 1, 10, 0, TransportSize.WSTRING, 4);
+
+            Assert.Equal(4, parsed.StringLength);
+            Assert.Equal(12, parsed.SizeInBytes);
+            Assert.Equal(parsed.ToString(), constructed.ToString());
+            Assert.Equal(parsed.ToString(), S7Tag.Parse(parsed.ToString()).ToString());
+        }
+
+        [Theory]
+        [InlineData("%DB1:10:WSTRING")]
+        [InlineData("%DB1:10:WSTRING(0)")]
+        [InlineData("%DB1:10:WSTRING(255)")]
+        [InlineData("%M10:WSTRING(4)")]
+        [InlineData("%DB1:65525:WSTRING(4)")]
+        public void An_invalid_fixed_wstring_is_rejected(string address)
+        {
+            Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));
+        }
+
         [Theory]
         [InlineData("")]
         [InlineData("   ")]
@@ -117,7 +152,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%DB1.DBW10.:INT")]
         [InlineData("%DB1.DBW10:INT:INT")]
         [InlineData("%DB1.DBW10:INT junk")]
-        [InlineData("%DB1.DBB0:STRING(10)")]
+        [InlineData("%DB1.DBB0:STRING(0)")]
         [InlineData("%DB100000.DBW0:INT")] // six digits
         [InlineData("%M12345678:BYTE")] // eight digits
         [InlineData("%M0.8:BOOL")] // bit 8
@@ -180,10 +215,35 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
-        public void Array_selections_are_refused_with_an_explanation()
+        public void Numeric_array_selection_resolves_the_byte_offset_and_preserves_the_range_shape()
         {
-            var exception = Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse("%DB1.DBW10[4]:INT"));
-            Assert.Contains("array", exception.Message);
+            var one = S7Tag.Parse("%DB1.DBW10[4]:INT");
+            Assert.Equal(18, one.ByteOffset);
+            Assert.Equal((ushort)1, one.Quantity);
+            Assert.False(one.ExplicitRange);
+
+            var range = S7Tag.Parse("%DB1.DBW10[4..7]:INT");
+            Assert.Equal(18, range.ByteOffset);
+            Assert.Equal((ushort)4, range.Quantity);
+            Assert.Equal(8, range.SizeInBytes);
+            Assert.True(range.ExplicitRange);
+            Assert.Equal(range.ToString(), S7Tag.Parse(range.ToString()).ToString());
+
+            var constructed = new S7Tag(MemoryArea.DATA_BLOCKS, 1, 18, 0,
+                TransportSize.INT, null, 4, true);
+            Assert.Equal(range.ToString(), constructed.ToString());
+            Assert.True(S7Tag.Parse("%DB1.DBW10[4..4]:INT").ExplicitRange);
+        }
+
+        [Theory]
+        [InlineData("%DB1.DBW10[7..4]:INT")]
+        [InlineData("%DB1.DBW10[65536]:INT")]
+        [InlineData("%DB1.DBW65534[0..1]:INT")]
+        [InlineData("%DB1.DBW10[1,2]:INT")]
+        [InlineData("%DB1.DBX0.0[0..1]:BOOL")]
+        public void Invalid_or_unsupported_array_selection_is_rejected(string address)
+        {
+            Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));
         }
 
         [Theory]
@@ -193,9 +253,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%DB1.DBD0:TIME")]
         [InlineData("%DB1.DBW0:DATE")]
         [InlineData("%DB1.DBW0:S5TIME")]
-        [InlineData("%DB1.DBB0:CHAR")]
         [InlineData("%DB1.DBX0.0:COUNTER")]
-        [InlineData("%DB1.DBB0:STRING")]
         public void The_types_that_are_not_supported_yet_are_refused_with_an_explanation(string address)
         {
             var exception = Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));
