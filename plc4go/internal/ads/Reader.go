@@ -260,7 +260,7 @@ func (m *Connection) parsePlcValue(dataType driverModel.AdsDataTypeTableEntry, a
 			if child.GetOffset() > curPos {
 				skipBytes := child.GetOffset() - curPos
 				for range skipBytes {
-					_, _ = rb.ReadByte("")
+					_, _ = rb.ReadByteField("")
 				}
 			}
 			childValue, err := m.parsePlcValue(childDataType, childDataType.GetArrayInfo(), rb)

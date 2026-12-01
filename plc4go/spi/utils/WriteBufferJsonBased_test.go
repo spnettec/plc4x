@@ -381,7 +381,7 @@ func Test_jsonWriteBuffer_WriteByte(t *testing.T) {
 				doRenderAttr:  tt.fields.doRenderAttr,
 				pos:           tt.fields.pos,
 			}
-			tt.wantErr(t, j.WriteByte(tt.args.logicalName, tt.args.value, tt.args.writerArgs...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.logicalName, tt.args.value, tt.args.writerArgs))
+			tt.wantErr(t, j.WriteByteField(tt.args.logicalName, tt.args.value, tt.args.writerArgs...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.logicalName, tt.args.value, tt.args.writerArgs))
 		})
 	}
 }

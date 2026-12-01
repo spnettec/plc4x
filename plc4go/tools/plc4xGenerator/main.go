@@ -834,7 +834,7 @@ var atomicPointerFieldTemplate = `
 `
 
 var byteFieldSerialize = `
-	if err := writeBuffer.WriteByte(%[2]s, %[1]s); err != nil {
+	if err := writeBuffer.WriteByteField(%[2]s, %[1]s); err != nil {
 		return err
 	}
 `

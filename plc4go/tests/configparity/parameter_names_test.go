@@ -216,6 +216,7 @@ var comparedDrivers = map[string]comparedDriver{
 			"ha-heartbeat-interval-ms": "plc4go's s7 has no S7H dual-path, so there is no heartbeat to pace",
 			"ha-failover-timeout-ms":   "plc4go's s7 has no S7H dual-path, so there is nothing to fail over to",
 			"read-timeout-ms":          "plc4go's s7 has no configurable per-exchange timeout",
+			"gap":                      "plc4j controls adjacent DB-tag block merging; plc4go batches the original variable items without that optimizer",
 		},
 	},
 	"slmp": {
@@ -243,6 +244,7 @@ var notCompared = map[string]string{
 	"plc4x":         "no plc4go driver",
 	"profinet":      "no plc4go driver",
 	"profinet-ng":   "no plc4go driver",
+	"simulated":     "plc4j's file and data options select H2 MVStore persistence; plc4go stores simulated device state in memory",
 }
 
 func wrap[T any](parse func(zerolog.Logger, map[string][]string) (T, error)) parseOptions {

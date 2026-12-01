@@ -57,7 +57,7 @@ func ParseTerminatedString[L umasStringLength](ctx context.Context, io utils.Rea
 	if stringLength < 0 {
 		var stringBytes []byte
 		for {
-			curByte, err := io.ReadByte("value")
+			curByte, err := io.ReadByteField("value")
 			if err != nil {
 				return "", errors.Wrap(err, "Error reading string byte (no terminator found)")
 			}
@@ -115,7 +115,7 @@ func SerializeTerminatedString[T any, L umasStringLength](_ context.Context, io 
 		if err := io.WriteString("value", uint32(len(stringValue)*8), stringValue, utils.WithEncoding("UTF8")); err != nil {
 			return errors.Wrap(err, "Error serializing string value")
 		}
-		if err := io.WriteByte("terminator", terminatorByte); err != nil {
+		if err := io.WriteByteField("terminator", terminatorByte); err != nil {
 			return errors.Wrap(err, "Error serializing terminator byte")
 		}
 		return nil

@@ -82,11 +82,11 @@ func (h *EncryptionHandler) encodeMessage(ctx context.Context, pdu readWriteMode
 		return nil, errors.Wrap(err, "error serializing")
 	}
 	paddingByte := byte(paddingSize)
-	if err := buf.WriteByte("", paddingByte); err != nil {
+	if err := buf.WriteByteField("", paddingByte); err != nil {
 		return nil, errors.Wrap(err, "error writing byte")
 	}
 	for range paddingSize {
-		if err := buf.WriteByte("", paddingByte); err != nil {
+		if err := buf.WriteByteField("", paddingByte); err != nil {
 			return nil, errors.Wrap(err, "error writing byte")
 		}
 	}
@@ -111,7 +111,7 @@ func (h *EncryptionHandler) encodeMessage(ctx context.Context, pdu readWriteMode
 	}
 	//Write the signature to the end of the buffer
 	for _, b := range signature {
-		if err := buf.WriteByte("", b); err != nil {
+		if err := buf.WriteByteField("", b); err != nil {
 			return nil, errors.Wrap(err, "error writing byte")
 		}
 	}

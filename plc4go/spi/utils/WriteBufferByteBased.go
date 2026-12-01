@@ -118,7 +118,7 @@ func (wb *byteWriteBuffer) WriteBit(_ string, value bool, _ ...WithWriterArgs) e
 	return wb.bits.WriteBool(value)
 }
 
-func (wb *byteWriteBuffer) WriteByte(_ string, value byte, _ ...WithWriterArgs) error {
+func (wb *byteWriteBuffer) WriteByteField(_ string, value byte, _ ...WithWriterArgs) error {
 	wb.move(8)
 	return wb.bits.WriteBits(uint64(value), 8)
 }

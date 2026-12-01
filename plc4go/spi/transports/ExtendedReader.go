@@ -21,6 +21,10 @@ package transports
 
 import "io"
 
+// ExtendedReader models a reader with lookahead.
+// The transports already test with real or in-memory readers.
+//
+//mockery:generate: false
 type ExtendedReader interface {
 	io.Reader
 	io.ByteReader

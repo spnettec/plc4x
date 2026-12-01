@@ -52,7 +52,7 @@ func (d *AlphaGenerator) SerializeWithWriteBuffer(ctx context.Context, writeBuff
 		d.lock.Lock()
 		defer d.lock.Unlock()
 
-		if err := writeBuffer.WriteByte("currentAlpha", d.currentAlpha); err != nil {
+		if err := writeBuffer.WriteByteField("currentAlpha", d.currentAlpha); err != nil {
 			return err
 		}
 		return nil

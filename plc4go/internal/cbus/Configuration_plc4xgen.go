@@ -89,11 +89,11 @@ func (d *Configuration) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		return err
 	}
 
-	if err := writeBuffer.WriteByte("monitoredApplication1", d.MonitoredApplication1); err != nil {
+	if err := writeBuffer.WriteByteField("monitoredApplication1", d.MonitoredApplication1); err != nil {
 		return err
 	}
 
-	if err := writeBuffer.WriteByte("monitoredApplication2", d.MonitoredApplication2); err != nil {
+	if err := writeBuffer.WriteByteField("monitoredApplication2", d.MonitoredApplication2); err != nil {
 		return err
 	}
 	if err := writeBuffer.PopContext("Configuration"); err != nil {

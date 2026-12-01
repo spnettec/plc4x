@@ -1033,7 +1033,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_CHAR_BLOCK: // List
 		// Array Field (value)
 		for i := range uint32((10)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1046,7 +1046,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		// Array Field (groupAddress)
 		for i := range uint32((2)) {
 			groupAddress := value.GetValue("groupAddress")
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", groupAddress.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", groupAddress.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1077,7 +1077,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_SHORT_CHAR_BLOCK: // List
 		// Array Field (value)
 		for i := range uint32((5)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1258,7 +1258,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_01: // List
 		// Array Field (value)
 		for i := range uint32((1)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1266,7 +1266,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_02: // List
 		// Array Field (value)
 		for i := range uint32((2)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1274,7 +1274,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_03: // List
 		// Array Field (value)
 		for i := range uint32((3)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1282,7 +1282,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_04: // List
 		// Array Field (value)
 		for i := range uint32((4)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1290,7 +1290,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_05: // List
 		// Array Field (value)
 		for i := range uint32((5)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1298,7 +1298,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_06: // List
 		// Array Field (value)
 		for i := range uint32((6)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1306,7 +1306,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_07: // List
 		// Array Field (value)
 		for i := range uint32((7)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1314,7 +1314,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_08: // List
 		// Array Field (value)
 		for i := range uint32((8)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1322,7 +1322,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_09: // List
 		// Array Field (value)
 		for i := range uint32((9)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1330,7 +1330,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_10: // List
 		// Array Field (value)
 		for i := range uint32((10)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1338,7 +1338,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_11: // List
 		// Array Field (value)
 		for i := range uint32((11)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1346,7 +1346,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_12: // List
 		// Array Field (value)
 		for i := range uint32((12)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1354,7 +1354,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_13: // List
 		// Array Field (value)
 		for i := range uint32((13)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1362,7 +1362,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_14: // List
 		// Array Field (value)
 		for i := range uint32((14)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1370,7 +1370,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_15: // List
 		// Array Field (value)
 		for i := range uint32((15)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1378,7 +1378,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_16: // List
 		// Array Field (value)
 		for i := range uint32((16)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1386,7 +1386,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_17: // List
 		// Array Field (value)
 		for i := range uint32((17)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1394,7 +1394,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_18: // List
 		// Array Field (value)
 		for i := range uint32((18)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1402,7 +1402,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_19: // List
 		// Array Field (value)
 		for i := range uint32((19)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1410,7 +1410,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	case propertyType == KnxPropertyDataType_PDT_GENERIC_20: // List
 		// Array Field (value)
 		for i := range uint32((20)) {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}
@@ -1592,7 +1592,7 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 	default: // List
 		// Array Field (value)
 		for i := uint32(0); i < uint32(m.GetDataLengthInBytes()); i++ {
-			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByte("", value.GetIndex(i).GetByte())
+			_itemErr := /*TODO: migrate me*/ writeBuffer.WriteByteField("", value.GetIndex(i).GetByte())
 			if _itemErr != nil {
 				return errors.Wrap(_itemErr, "Error serializing 'value' field")
 			}

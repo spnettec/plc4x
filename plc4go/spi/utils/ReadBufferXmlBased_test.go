@@ -456,7 +456,7 @@ func Test_xmlReadBuffer_ReadByte(t *testing.T) {
 				doValidateAttr: tt.fields.doValidateAttr,
 				doValidateList: tt.fields.doValidateList,
 			}
-			got, err := x.ReadByte(tt.args.logicalName, tt.args.readerArgs...)
+			got, err := x.ReadByteField(tt.args.logicalName, tt.args.readerArgs...)
 			if !tt.wantErr(t, err, fmt.Sprintf("ReadByte(%v, %v)", tt.args.logicalName, tt.args.readerArgs)) {
 				return
 			}

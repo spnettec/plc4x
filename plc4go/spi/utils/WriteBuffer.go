@@ -30,7 +30,8 @@ type WriteBuffer interface {
 	// PushContext signals opening context with the supplied logical name
 	PushContext(logicalName string, writerArgs ...WithWriterArgs) error
 	WriteBit(logicalName string, value bool, writerArgs ...WithWriterArgs) error
-	WriteByte(logicalName string, value byte, writerArgs ...WithWriterArgs) error
+	// WriteByteField uses the logical field name and the supplied buffer options.
+	WriteByteField(logicalName string, value byte, writerArgs ...WithWriterArgs) error
 	WriteByteArray(logicalName string, data []byte, writerArgs ...WithWriterArgs) error
 	WriteUint8(logicalName string, bitLength uint8, value uint8, writerArgs ...WithWriterArgs) error
 	WriteUint16(logicalName string, bitLength uint8, value uint16, writerArgs ...WithWriterArgs) error

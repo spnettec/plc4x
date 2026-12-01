@@ -39,10 +39,10 @@ func TestFinished(t *testing.T) {
 	finished := Finished(context.Background(), readBuffer)
 
 	assert.False(t, finished(), "two bytes left")
-	_, err := readBuffer.ReadByte("")
+	_, err := readBuffer.ReadByteField("")
 	require.NoError(t, err)
 	assert.False(t, finished(), "one byte left")
-	_, err = readBuffer.ReadByte("")
+	_, err = readBuffer.ReadByteField("")
 	require.NoError(t, err)
 	assert.True(t, finished(), "buffer drained")
 }

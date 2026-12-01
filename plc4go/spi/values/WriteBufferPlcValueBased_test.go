@@ -442,7 +442,7 @@ func Test_writeBufferPlcValueBased_WriteByte(t *testing.T) {
 				rootNode:      tt.fields.rootNode,
 				pos:           tt.fields.pos,
 			}
-			tt.wantErr(t, p.WriteByte(tt.args.logicalName, tt.args.value, tt.args.in2...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.logicalName, tt.args.value, tt.args.in2))
+			tt.wantErr(t, p.WriteByteField(tt.args.logicalName, tt.args.value, tt.args.in2...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.logicalName, tt.args.value, tt.args.in2))
 		})
 	}
 }

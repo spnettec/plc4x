@@ -196,7 +196,7 @@ func (rb *byteReadBuffer) ReadBit(_ string, _ ...WithReaderArgs) (bool, error) {
 	return rb.bits.ReadBool()
 }
 
-func (rb *byteReadBuffer) ReadByte(_ string, _ ...WithReaderArgs) (byte, error) {
+func (rb *byteReadBuffer) ReadByteField(_ string, _ ...WithReaderArgs) (byte, error) {
 	rb.pos += 8
 	return rb.bits.ReadByte()
 }

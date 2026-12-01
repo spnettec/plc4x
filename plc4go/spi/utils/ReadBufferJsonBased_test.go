@@ -459,7 +459,7 @@ func Test_jsonReadBuffer_ReadByte(t *testing.T) {
 				doValidateAttr: tt.fields.doValidateAttr,
 				err:            tt.fields.err,
 			}
-			got, err := j.ReadByte(tt.args.logicalName, tt.args.readerArgs...)
+			got, err := j.ReadByteField(tt.args.logicalName, tt.args.readerArgs...)
 			if !tt.wantErr(t, err, fmt.Sprintf("ReadByte(%v, %v)", tt.args.logicalName, tt.args.readerArgs)) {
 				return
 			}

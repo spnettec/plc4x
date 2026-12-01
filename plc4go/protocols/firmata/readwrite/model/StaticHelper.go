@@ -33,21 +33,21 @@ func IsSysexEnd(ctx context.Context, io utils.ReadBuffer) func([]byte) bool {
 
 func ParseSysexString(ctx context.Context, io utils.ReadBuffer) func(context.Context) (byte, error) {
 	return func(context.Context) (byte, error) {
-		aByte, err := io.ReadByte("")
+		aByte, err := io.ReadByteField("")
 		if err != nil {
 			return 0, err
 		}
 		// Skip the empty byte.
-		_, _ = io.ReadByte("")
+		_, _ = io.ReadByteField("")
 		return aByte, err
 	}
 }
 
 func SerializeSysexString(ctx context.Context, io utils.WriteBuffer, data byte) error {
-	if err := io.WriteByte("", data); err != nil {
+	if err := io.WriteByteField("", data); err != nil {
 		return err
 	}
-	if err := io.WriteByte("", 0x00); err != nil {
+	if err := io.WriteByteField("", 0x00); err != nil {
 		return err
 	}
 	return nil

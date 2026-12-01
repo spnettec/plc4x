@@ -812,8 +812,8 @@ func TestReadBuffer_BCDDoesNotAffectNonIntegerMethods(t *testing.T) {
 	assert.Equal(t, wantBit, gotBit)
 	assert.Equal(t, wantErr, gotErr)
 
-	wantByte, _ := newBuf().ReadByte("t")
-	gotByte, _ := newBuf().ReadByte("t", bcdArg)
+	wantByte, _ := newBuf().ReadByteField("t")
+	gotByte, _ := newBuf().ReadByteField("t", bcdArg)
 	assert.Equal(t, wantByte, gotByte)
 
 	wantBytes, _ := newBuf().ReadByteArray("t", 4)
@@ -905,8 +905,8 @@ func TestWriteBuffer_BCDDoesNotAffectNonIntegerMethods(t *testing.T) {
 		func(b WriteBufferByteBased) error { return b.WriteBit("t", true) },
 		func(b WriteBufferByteBased) error { return b.WriteBit("t", true, bcdArg) })
 	assertSameWrite("byte",
-		func(b WriteBufferByteBased) error { return b.WriteByte("t", 0xAB) },
-		func(b WriteBufferByteBased) error { return b.WriteByte("t", 0xAB, bcdArg) })
+		func(b WriteBufferByteBased) error { return b.WriteByteField("t", 0xAB) },
+		func(b WriteBufferByteBased) error { return b.WriteByteField("t", 0xAB, bcdArg) })
 	assertSameWrite("byteArray",
 		func(b WriteBufferByteBased) error { return b.WriteByteArray("t", []byte{0xAB, 0xCD}) },
 		func(b WriteBufferByteBased) error { return b.WriteByteArray("t", []byte{0xAB, 0xCD}, bcdArg) })

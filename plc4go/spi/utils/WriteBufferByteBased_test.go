@@ -34,7 +34,7 @@ func TestSizingWorksProperly(t *testing.T) {
 	t.Run("default sizing", func(t *testing.T) {
 		wb := NewWriteBufferByteBased()
 		for i := 1; i <= 14; i++ {
-			_ = wb.WriteByte("nasd", 12)
+			_ = wb.WriteByteField("nasd", 12)
 		}
 
 		assert.Equal(t, 14, len(wb.GetBytes()))
@@ -42,7 +42,7 @@ func TestSizingWorksProperly(t *testing.T) {
 	t.Run("custom sizing", func(t *testing.T) {
 		wb := NewWriteBufferByteBased(WithInitialSizeForByteBasedBuffer(23432342))
 		for range 14 {
-			_ = wb.WriteByte("nasd", 12)
+			_ = wb.WriteByteField("nasd", 12)
 		}
 
 		assert.Equal(t, 14, len(wb.GetBytes()))
@@ -473,7 +473,7 @@ func Test_byteWriteBuffer_WriteByte(t *testing.T) {
 				byteOrder: tt.fields.byteOrder,
 				pos:       tt.fields.pos,
 			}
-			tt.wantErr(t, wb.WriteByte(tt.args.in0, tt.args.value, tt.args.in2...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.in0, tt.args.value, tt.args.in2))
+			tt.wantErr(t, wb.WriteByteField(tt.args.in0, tt.args.value, tt.args.in2...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.in0, tt.args.value, tt.args.in2))
 		})
 	}
 }

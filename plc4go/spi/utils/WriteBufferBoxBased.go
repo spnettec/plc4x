@@ -156,7 +156,7 @@ func (b *boxedWriteBuffer) WriteBit(logicalName string, value bool, writerArgs .
 	return nil
 }
 
-func (b *boxedWriteBuffer) WriteByte(logicalName string, value byte, writerArgs ...WithWriterArgs) error {
+func (b *boxedWriteBuffer) WriteByteField(logicalName string, value byte, writerArgs ...WithWriterArgs) error {
 	additionalStringRepresentation := b.extractAdditionalStringRepresentation(UpcastWriterArgs(writerArgs...)...)
 	printSafeChar := value
 	if value < 32 || value > 126 {

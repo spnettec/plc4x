@@ -138,7 +138,7 @@ func (j *jsonWriteBuffer) WriteBit(logicalName string, value bool, writerArgs ..
 	return j.encodeNode(logicalName, value, j.generateAttr(logicalName, rwBitKey, 1, writerArgs...))
 }
 
-func (j *jsonWriteBuffer) WriteByte(logicalName string, value byte, writerArgs ...WithWriterArgs) error {
+func (j *jsonWriteBuffer) WriteByteField(logicalName string, value byte, writerArgs ...WithWriterArgs) error {
 	j.move(8)
 	return j.encodeNode(logicalName, fmt.Sprintf("%#02x", value), j.generateAttr(logicalName, rwByteKey, 8, writerArgs...))
 }

@@ -133,7 +133,7 @@ func BACnetCharacterEncodingParse(ctx context.Context, theBytes []byte) (BACnetC
 func BACnetCharacterEncodingParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer) (BACnetCharacterEncoding, error) {
 	log := zerolog.Ctx(ctx)
 	_ = log
-	val, err := /*TODO: migrate me*/ /*TODO: migrate me*/ readBuffer.ReadByte("BACnetCharacterEncoding")
+	val, err := /*TODO: migrate me*/ /*TODO: migrate me*/ readBuffer.ReadByteField("BACnetCharacterEncoding")
 	if err != nil {
 		return 0, errors.Wrap(err, "error reading BACnetCharacterEncoding")
 	}
@@ -156,7 +156,7 @@ func (e BACnetCharacterEncoding) Serialize() ([]byte, error) {
 func (e BACnetCharacterEncoding) SerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.WriteBuffer) error {
 	log := zerolog.Ctx(ctx)
 	_ = log
-	return /*TODO: migrate me*/ writeBuffer.WriteByte("BACnetCharacterEncoding", byte(e), utils.WithAdditionalStringRepresentation(e.PLC4XEnumName()))
+	return /*TODO: migrate me*/ writeBuffer.WriteByteField("BACnetCharacterEncoding", byte(e), utils.WithAdditionalStringRepresentation(e.PLC4XEnumName()))
 }
 
 func (e BACnetCharacterEncoding) GetValue() byte {

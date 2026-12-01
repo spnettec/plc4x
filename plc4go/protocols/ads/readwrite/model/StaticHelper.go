@@ -37,7 +37,7 @@ func ParseZeroTerminatedString(ctx context.Context, io utils.ReadBuffer, stringV
 	}
 
 	// Consume the terminator.
-	terminatorByte, err := io.ReadByte("terminator")
+	terminatorByte, err := io.ReadByteField("terminator")
 	if err != nil {
 		return "", errors.Wrap(err, "Error reading terminator byte")
 	}
@@ -54,7 +54,7 @@ func SerializeZeroTerminatedString(ctx context.Context, io utils.WriteBuffer, da
 	if err := io.WriteString("stringValue", uint32(len(data)*8), data, utils.WithEncoding("ASCII")); err != nil {
 		return errors.Wrap(err, "Error serializing string value")
 	}
-	if err := io.WriteByte("terminator", 0x00); err != nil {
+	if err := io.WriteByteField("terminator", 0x00); err != nil {
 		return errors.Wrap(err, "Error serializing terminator byte")
 	}
 	return nil

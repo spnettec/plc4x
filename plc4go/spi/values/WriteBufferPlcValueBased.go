@@ -95,7 +95,7 @@ func (p *writeBufferPlcValueBased) WriteBit(logicalName string, value bool, _ ..
 	return p.appendValue(logicalName, NewPlcBOOL(value))
 }
 
-func (p *writeBufferPlcValueBased) WriteByte(logicalName string, value byte, _ ...utils.WithWriterArgs) error {
+func (p *writeBufferPlcValueBased) WriteByteField(logicalName string, value byte, _ ...utils.WithWriterArgs) error {
 	p.move(8)
 	return p.appendValue(logicalName, NewPlcUSINT(value))
 }

@@ -163,7 +163,7 @@ func (m PlcBYTE) Serialize() ([]byte, error) {
 }
 
 func (m PlcBYTE) SerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.WriteBuffer) error {
-	return writeBuffer.WriteByte("PlcBYTE", m.value)
+	return writeBuffer.WriteByteField("PlcBYTE", m.value)
 }
 
 func (m PlcBYTE) String() string {

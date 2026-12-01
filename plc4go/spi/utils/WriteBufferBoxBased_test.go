@@ -431,7 +431,7 @@ func Test_boxedWriteBuffer_WriteByte(t *testing.T) {
 				asciiBoxWriterLight: tt.fields.asciiBoxWriterLight,
 				pos:                 tt.fields.pos,
 			}
-			tt.wantErr(t, b.WriteByte(tt.args.logicalName, tt.args.value, tt.args.writerArgs...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.logicalName, tt.args.value, tt.args.writerArgs))
+			tt.wantErr(t, b.WriteByteField(tt.args.logicalName, tt.args.value, tt.args.writerArgs...), fmt.Sprintf("WriteByte(%v, %v, %v)", tt.args.logicalName, tt.args.value, tt.args.writerArgs))
 		})
 	}
 }

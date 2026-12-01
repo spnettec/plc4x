@@ -133,7 +133,7 @@ func ConfirmationTypeParse(ctx context.Context, theBytes []byte) (ConfirmationTy
 func ConfirmationTypeParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer) (ConfirmationType, error) {
 	log := zerolog.Ctx(ctx)
 	_ = log
-	val, err := /*TODO: migrate me*/ /*TODO: migrate me*/ readBuffer.ReadByte("ConfirmationType")
+	val, err := /*TODO: migrate me*/ /*TODO: migrate me*/ readBuffer.ReadByteField("ConfirmationType")
 	if err != nil {
 		return 0, errors.Wrap(err, "error reading ConfirmationType")
 	}
@@ -156,7 +156,7 @@ func (e ConfirmationType) Serialize() ([]byte, error) {
 func (e ConfirmationType) SerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.WriteBuffer) error {
 	log := zerolog.Ctx(ctx)
 	_ = log
-	return /*TODO: migrate me*/ writeBuffer.WriteByte("ConfirmationType", byte(e), utils.WithAdditionalStringRepresentation(e.PLC4XEnumName()))
+	return /*TODO: migrate me*/ writeBuffer.WriteByteField("ConfirmationType", byte(e), utils.WithAdditionalStringRepresentation(e.PLC4XEnumName()))
 }
 
 func (e ConfirmationType) GetValue() byte {

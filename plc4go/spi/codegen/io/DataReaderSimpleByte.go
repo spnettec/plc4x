@@ -42,5 +42,5 @@ func (d *DataReaderSimpleByte) Read(ctx context.Context, logicalName string, rea
 	if d.bitLength != 8 {
 		return 0, errors.New("bit length must be 8 bytes")
 	}
-	return d.readBuffer.ReadByte(logicalName, readerArgs...)
+	return d.readBuffer.ReadByteField(logicalName, readerArgs...)
 }

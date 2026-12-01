@@ -83,7 +83,7 @@ func (m PlcRawByteArray) SerializeWithWriteBuffer(ctx context.Context, writeBuff
 		return err
 	}
 	for _, value := range m.Values {
-		if err := writeBuffer.WriteByte("value", value); err != nil {
+		if err := writeBuffer.WriteByteField("value", value); err != nil {
 			return err
 		}
 	}

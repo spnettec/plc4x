@@ -153,7 +153,7 @@ func findHexEnd(ctx context.Context, readBuffer utils.ReadBuffer) int {
 	oldPos := readBuffer.GetPos()
 	payloadLength := 0
 	for readBuffer.HasMore(8) {
-		hexByte, _ := readBuffer.ReadByte("")
+		hexByte, _ := readBuffer.ReadByteField("")
 		isHex := hexByte >= 'A' && hexByte <= 'F' || hexByte >= 'a' && hexByte <= 'f'
 		isNumber := hexByte >= '0' && hexByte <= '9'
 		if !isHex && !isNumber {

@@ -232,7 +232,7 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 			if child.GetOffset() > curPos {
 				skipBytes := child.GetOffset() - curPos
 				for range skipBytes {
-					_ = wb.WriteByte("", 0x00)
+					_ = wb.WriteByteField("", 0x00)
 				}
 			}
 			var childArrayInfo []apiModel.ArrayInfo

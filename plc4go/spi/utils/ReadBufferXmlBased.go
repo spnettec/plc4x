@@ -170,7 +170,7 @@ func (x *xmlReadBuffer) ReadBit(logicalName string, readerArgs ...WithReaderArgs
 	return value, nil
 }
 
-func (x *xmlReadBuffer) ReadByte(logicalName string, readerArgs ...WithReaderArgs) (byte, error) {
+func (x *xmlReadBuffer) ReadByteField(logicalName string, readerArgs ...WithReaderArgs) (byte, error) {
 	var value string
 	err := x.decode(logicalName, rwByteKey, 8, readerArgs, &value)
 	if err != nil {

@@ -42,5 +42,5 @@ func (d *DataWriterSimpleByte) Write(ctx context.Context, logicalName string, va
 	if d.bitLength != 8 {
 		return errors.New("bitLength must be 8")
 	}
-	return d.WriteBuffer.WriteByte(logicalName, value, args...)
+	return d.WriteBuffer.WriteByteField(logicalName, value, args...)
 }

@@ -481,7 +481,7 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
             case BIT:
                 return "/*TODO: migrate me*/" + "readBuffer.ReadBit(\"" + logicalName + "\")";
             case BYTE:
-                return "/*TODO: migrate me*/" + "readBuffer.ReadByte(\"" + logicalName + "\")";
+                return "/*TODO: migrate me*/" + "readBuffer.ReadByteField(\"" + logicalName + "\")";
             case UINT:
                 IntegerTypeReference unsignedIntegerTypeReference = (IntegerTypeReference) simpleTypeReference;
                 if (unsignedIntegerTypeReference.getSizeInBits() <= 8) {
@@ -749,7 +749,7 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
             case BIT:
                 return "/*TODO: migrate me*/" + "writeBuffer.WriteBit(\"" + logicalName + "\", " + fieldName + writerArgsString + ")";
             case BYTE:
-                return "/*TODO: migrate me*/" + "writeBuffer.WriteByte(\"" + logicalName + "\", " + fieldName + writerArgsString + ")";
+                return "/*TODO: migrate me*/" + "writeBuffer.WriteByteField(\"" + logicalName + "\", " + fieldName + writerArgsString + ")";
             case UINT:
                 IntegerTypeReference unsignedIntegerTypeReference = (IntegerTypeReference) simpleTypeReference;
                 if (unsignedIntegerTypeReference.getSizeInBits() <= 8) {

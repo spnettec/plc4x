@@ -597,78 +597,6 @@ func (_c *MockWriteBufferPlcValueBased_WriteBit_Call) RunAndReturn(run func(logi
 	return _c
 }
 
-// WriteByte provides a mock function for the type MockWriteBufferPlcValueBased
-func (_mock *MockWriteBufferPlcValueBased) WriteByte(logicalName string, value byte, writerArgs ...utils.WithWriterArgs) error {
-	var tmpRet mock.Arguments
-	if len(writerArgs) > 0 {
-		tmpRet = _mock.Called(logicalName, value, writerArgs)
-	} else {
-		tmpRet = _mock.Called(logicalName, value)
-	}
-	ret := tmpRet
-
-	if len(ret) == 0 {
-		panic("no return value specified for WriteByte")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string, byte, ...utils.WithWriterArgs) error); ok {
-		r0 = returnFunc(logicalName, value, writerArgs...)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockWriteBufferPlcValueBased_WriteByte_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WriteByte'
-type MockWriteBufferPlcValueBased_WriteByte_Call struct {
-	*mock.Call
-}
-
-// WriteByte is a helper method to define mock.On call
-//   - logicalName string
-//   - value byte
-//   - writerArgs ...utils.WithWriterArgs
-func (_e *MockWriteBufferPlcValueBased_Expecter) WriteByte(logicalName any, value any, writerArgs ...any) *MockWriteBufferPlcValueBased_WriteByte_Call {
-	return &MockWriteBufferPlcValueBased_WriteByte_Call{Call: _e.mock.On("WriteByte",
-		append([]any{logicalName, value}, writerArgs...)...)}
-}
-
-func (_c *MockWriteBufferPlcValueBased_WriteByte_Call) Run(run func(logicalName string, value byte, writerArgs ...utils.WithWriterArgs)) *MockWriteBufferPlcValueBased_WriteByte_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		var arg1 byte
-		if args[1] != nil {
-			arg1 = args[1].(byte)
-		}
-		var arg2 []utils.WithWriterArgs
-		var variadicArgs []utils.WithWriterArgs
-		if len(args) > 2 {
-			variadicArgs = args[2].([]utils.WithWriterArgs)
-		}
-		arg2 = variadicArgs
-		run(
-			arg0,
-			arg1,
-			arg2...,
-		)
-	})
-	return _c
-}
-
-func (_c *MockWriteBufferPlcValueBased_WriteByte_Call) Return(err error) *MockWriteBufferPlcValueBased_WriteByte_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockWriteBufferPlcValueBased_WriteByte_Call) RunAndReturn(run func(logicalName string, value byte, writerArgs ...utils.WithWriterArgs) error) *MockWriteBufferPlcValueBased_WriteByte_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // WriteByteArray provides a mock function for the type MockWriteBufferPlcValueBased
 func (_mock *MockWriteBufferPlcValueBased) WriteByteArray(logicalName string, data []byte, writerArgs ...utils.WithWriterArgs) error {
 	var tmpRet mock.Arguments
@@ -737,6 +665,78 @@ func (_c *MockWriteBufferPlcValueBased_WriteByteArray_Call) Return(err error) *M
 }
 
 func (_c *MockWriteBufferPlcValueBased_WriteByteArray_Call) RunAndReturn(run func(logicalName string, data []byte, writerArgs ...utils.WithWriterArgs) error) *MockWriteBufferPlcValueBased_WriteByteArray_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WriteByteField provides a mock function for the type MockWriteBufferPlcValueBased
+func (_mock *MockWriteBufferPlcValueBased) WriteByteField(logicalName string, value byte, writerArgs ...utils.WithWriterArgs) error {
+	var tmpRet mock.Arguments
+	if len(writerArgs) > 0 {
+		tmpRet = _mock.Called(logicalName, value, writerArgs)
+	} else {
+		tmpRet = _mock.Called(logicalName, value)
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for WriteByteField")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, byte, ...utils.WithWriterArgs) error); ok {
+		r0 = returnFunc(logicalName, value, writerArgs...)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockWriteBufferPlcValueBased_WriteByteField_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WriteByteField'
+type MockWriteBufferPlcValueBased_WriteByteField_Call struct {
+	*mock.Call
+}
+
+// WriteByteField is a helper method to define mock.On call
+//   - logicalName string
+//   - value byte
+//   - writerArgs ...utils.WithWriterArgs
+func (_e *MockWriteBufferPlcValueBased_Expecter) WriteByteField(logicalName any, value any, writerArgs ...any) *MockWriteBufferPlcValueBased_WriteByteField_Call {
+	return &MockWriteBufferPlcValueBased_WriteByteField_Call{Call: _e.mock.On("WriteByteField",
+		append([]any{logicalName, value}, writerArgs...)...)}
+}
+
+func (_c *MockWriteBufferPlcValueBased_WriteByteField_Call) Run(run func(logicalName string, value byte, writerArgs ...utils.WithWriterArgs)) *MockWriteBufferPlcValueBased_WriteByteField_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 byte
+		if args[1] != nil {
+			arg1 = args[1].(byte)
+		}
+		var arg2 []utils.WithWriterArgs
+		var variadicArgs []utils.WithWriterArgs
+		if len(args) > 2 {
+			variadicArgs = args[2].([]utils.WithWriterArgs)
+		}
+		arg2 = variadicArgs
+		run(
+			arg0,
+			arg1,
+			arg2...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockWriteBufferPlcValueBased_WriteByteField_Call) Return(err error) *MockWriteBufferPlcValueBased_WriteByteField_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockWriteBufferPlcValueBased_WriteByteField_Call) RunAndReturn(run func(logicalName string, value byte, writerArgs ...utils.WithWriterArgs) error) *MockWriteBufferPlcValueBased_WriteByteField_Call {
 	_c.Call.Return(run)
 	return _c
 }

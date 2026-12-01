@@ -156,7 +156,7 @@ func (j *jsonReadBuffer) ReadBit(logicalName string, readerArgs ...WithReaderArg
 	}
 }
 
-func (j *jsonReadBuffer) ReadByte(logicalName string, readerArgs ...WithReaderArgs) (byte, error) {
+func (j *jsonReadBuffer) ReadByteField(logicalName string, readerArgs ...WithReaderArgs) (byte, error) {
 	if j.err != nil {
 		return 0, j.err
 	}

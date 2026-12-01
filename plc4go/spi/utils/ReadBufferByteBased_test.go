@@ -2154,7 +2154,7 @@ func Test_byteReadBuffer_ReadByte(t *testing.T) {
 				pos:       tt.fields.pos,
 				byteOrder: tt.fields.byteOrder,
 			}
-			got, err := rb.ReadByte(tt.args.in0, tt.args.in1...)
+			got, err := rb.ReadByteField(tt.args.in0, tt.args.in1...)
 			if !tt.wantErr(t, err, fmt.Sprintf("ReadByte(%v, %v)", tt.args.in0, tt.args.in1)) {
 				return
 			}
