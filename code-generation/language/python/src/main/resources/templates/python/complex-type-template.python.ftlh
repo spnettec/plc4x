@@ -271,19 +271,21 @@ class ${type.name}<#if type.isDiscriminatedParentTypeDefinition()></#if>(<#if ty
                         <#break>
                     <#case "optional">
                         <#assign optionalField = field.asOptionalField().orElseThrow()>
-                        <#assign typedField = field.asTypedField().orElseThrow()>
-                        <#assign namedField = field.asNamedField().orElseThrow()>
+                        <#assign optionalValue = "self." + helper.camelCaseToSnakeCase(optionalField.name)>
 
         # Optional Field (${optionalField.name}) (Can be skipped, if the value is null)
-                        <#if optionalField.conditionExpression.present>
-        if ${helper.toSerializationExpression(optionalField, helper.boolTypeReference, optionalField.conditionExpression.get(), parserArguments)}:
-                            <#if optionalField.type.isEnumTypeReference()>
-            write_buffer.${helper.getEnumDataWriterCall(optionalField.type, optionalField.name, "value")}(self.${helper.camelCaseToSnakeCase(optionalField.name)}, logical_name="${optionalField.name}")
-                            <#elseif optionalField.type.isDataIoTypeReference()>
-            write_buffer.${helper.getDataWriterCall(typedField.type, optionalField.name)}(self.${helper.camelCaseToSnakeCase(optionalField.name)}, logical_name="${optionalField.name}", <#list optionalField.type.asComplexTypeReference().orElseThrow().params.orElseThrow() as param>${helper.toParseExpression(optionalField, helper.anyTypeReference, param, parserArguments)}<#sep>, </#sep></#list>)))
-                            <#else>
-            write_buffer.${helper.getDataWriterCall(typedField.type, optionalField.name)}(self.${helper.camelCaseToSnakeCase(optionalField.name)}, logical_name="${optionalField.name}"<#if optionalField.conditionExpression.present></#if>)
-                            </#if>
+        if ${optionalValue} is not None<#if optionalField.conditionExpression.present> and (${helper.toSerializationExpression(optionalField, helper.boolTypeReference, optionalField.conditionExpression.get(), parserArguments)})</#if>:
+                        <#if optionalField.type.isEnumTypeReference()>
+            write_buffer.${helper.getEnumDataWriterCall(optionalField.type, optionalField.name, "value")}(${optionalValue}.value, logical_name="${optionalField.name}", bit_length=${helper.getEnumBaseTypeReference(optionalField.type).sizeInBits})
+                        <#elseif optionalField.type.isDataIoTypeReference()>
+                            <#assign dataIoType = optionalField.type.asComplexTypeReference().orElseThrow()>
+                            <@emitImport import="from plc4py.protocols.${protocolName}.${outputFlavor?replace('-', '')}.${dataIoType.name} import ${dataIoType.name}" />
+            ${dataIoType.name}.static_serialize(write_buffer, ${optionalValue}<#if dataIoType.params.isPresent()><#list dataIoType.params.get() as param>, ${helper.toSerializationExpression(optionalField, helper.anyTypeReference, param, parserArguments)}</#list></#if>, write_buffer.byte_order)
+                        <#elseif optionalField.type.isSimpleTypeReference()>
+                            <#assign simpleTypeReference = optionalField.type.asSimpleTypeReference().orElseThrow()>
+            write_buffer.${helper.getDataWriterCall(optionalField.type, optionalField.name)}(${optionalValue}, logical_name="${optionalField.name}", bit_length=<#if simpleTypeReference.isVstringTypeReference()>${helper.toSerializationExpression(optionalField, helper.intTypeReference, simpleTypeReference.asVstringTypeReference().orElseThrow().getLengthExpression(), parserArguments)}<#else>${simpleTypeReference.sizeInBits}</#if>${helper.getFieldOptions(optionalField, parserArguments)})
+                        <#else>
+            write_buffer.${helper.getDataWriterCall(optionalField.type, optionalField.name)}(${optionalValue}, logical_name="${optionalField.name}")
                         </#if>
                         <#break>
                     <#case "padding">
@@ -437,10 +439,11 @@ class ${type.name}<#if type.isDiscriminatedParentTypeDefinition()></#if>(<#if ty
         <#break>
     <#case "optional">
         <#assign optionalField = field.asOptionalField().orElseThrow()>
+        <#assign optionalValue = "self." + helper.camelCaseToSnakeCase(optionalField.name)>
 
         # Optional Field (${optionalField.name})
+        if ${optionalValue} is not None<#if optionalField.conditionExpression.present> and (${helper.toSerializationExpression(optionalField, helper.boolTypeReference, optionalField.conditionExpression.get(), parserArguments)})</#if>:
         <#if optionalField.type.isSimpleTypeReference()>
-        if ${helper.toSerializationExpression(optionalField, helper.boolTypeReference, optionalField.conditionExpression.get(), parserArguments)}:
             <#assign simpleTypeReference = optionalField.type.asSimpleTypeReference().orElseThrow()>
             <#if simpleTypeReference.isVstringTypeReference()>
                 <#assign vstringTypeReference = simpleTypeReference.asVstringTypeReference().orElseThrow()>
@@ -448,12 +451,14 @@ class ${type.name}<#if type.isDiscriminatedParentTypeDefinition()></#if>(<#if ty
             <#else>
             length_in_bits += ${simpleTypeReference.sizeInBits}
             </#if>
-        <#elseif helper.isEnumField(field)>
+        <#elseif optionalField.type.isEnumTypeReference()>
             length_in_bits += ${helper.getEnumBaseTypeReference(optionalField.type).sizeInBits}
         <#elseif optionalField.type.isDataIoTypeReference()>
-            length_in_bits += ${optionalField.type.asComplexTypeReference().orElseThrow().name}.length_in_bits(self.${helper.camelCaseToSnakeCase(optionalField.name)}<#if optionalField.type.asComplexTypeReference().orElseThrow().params?has_content>, <#list optionalField.type.asComplexTypeReference().orElseThrow().params.orElseThrow() as param>${helper.toParseExpression(optionalField, helper.anyTypeReference, param, parserArguments)}<#sep>, </#sep></#list></#if>)
+            <#assign dataIoType = optionalField.type.asComplexTypeReference().orElseThrow()>
+            <@emitImport import="from plc4py.protocols.${protocolName}.${outputFlavor?replace('-', '')}.${dataIoType.name} import ${dataIoType.name}" />
+            length_in_bits += ${dataIoType.name}.get_length_in_bits(${optionalValue}<#if dataIoType.params.isPresent()><#list dataIoType.params.get() as param>, ${helper.toSerializationExpression(optionalField, helper.anyTypeReference, param, parserArguments)}</#list></#if>)
         <#else>
-            length_in_bits += self.${helper.camelCaseToSnakeCase(optionalField.name)}.length_in_bits()
+            length_in_bits += ${optionalValue}.length_in_bits()
         </#if>
 
         <#break>
@@ -685,11 +690,25 @@ class ${type.name}<#if type.isDiscriminatedParentTypeDefinition()></#if>(<#if ty
                 <#assign optionalField = field.asOptionalField().orElseThrow()>
                 <#assign typedField = field.asTypedField().orElseThrow()>
                 <#assign namedField = field.asNamedField().orElseThrow()>
+                <#assign optionalName = helper.camelCaseToSnakeCase(namedField.name)>
+                <#assign optionalIndent = "        ">
 
-        ${helper.camelCaseToSnakeCase(namedField.name)}: ${helper.getLanguageTypeNameForTypeReference(optionalField.type, false)} = None
         <#if optionalField.conditionExpression.present>
+        ${optionalName}: ${helper.getLanguageTypeNameForTypeReference(optionalField.type, false)} = None
         if ${helper.toParseExpression(optionalField, helper.boolTypeReference, optionalField.conditionExpression.get(), parserArguments)}:
-            ${helper.camelCaseToSnakeCase(namedField.name)} = <#if typedField.type.isEnumTypeReference()>read_buffer.${helper.getDataReaderCall(optionalField.type)}bit_length=${helper.getEnumBaseTypeReference(typedField.type).sizeInBits}, logical_name="${helper.camelCaseToSnakeCase(namedField.name)}"${helper.getFieldOptions(typedField, parserArguments)}<#if hasParserArguments>, ${parsedList}</#if>)<#else><#if optionalField.type.isComplexTypeReference()>read_buffer.${helper.getDataReaderCall(optionalField.type)}logical_name="${helper.camelCaseToSnakeCase(namedField.name)}"${helper.getFieldOptions(typedField, parserArguments)}<#if hasParserArguments>, ${parsedList}</#if>)<#else>read_buffer.${helper.getDataReaderCall(optionalField.type)}(logical_name="${helper.camelCaseToSnakeCase(namedField.name)}"${helper.getFieldOptions(typedField, parserArguments)}<#if hasParserArguments>, ${parsedList}</#if>)  </#if></#if>
+            <#assign optionalIndent = "            ">
+        </#if>
+        <#if typedField.type.isEnumTypeReference()>
+${optionalIndent}${optionalName} = read_buffer.${helper.getDataReaderCall(optionalField.type)}bit_length=${helper.getEnumBaseTypeReference(typedField.type).sizeInBits}, logical_name="${optionalName}"${helper.getFieldOptions(typedField, parserArguments)}<#if hasParserArguments>, ${parsedList}</#if>)
+        <#elseif optionalField.type.isDataIoTypeReference()>
+            <#assign dataIoType = optionalField.type.asComplexTypeReference().orElseThrow()>
+            <@emitImport import="from plc4py.protocols.${protocolName}.${outputFlavor?replace('-', '')}.${dataIoType.name} import ${dataIoType.name}" />
+${optionalIndent}${optionalName} = ${dataIoType.name}.static_parse(read_buffer<#if dataIoType.params.isPresent()><#list dataIoType.params.get() as param>, ${helper.toParseExpression(optionalField, helper.anyTypeReference, param, parserArguments)}</#list></#if>)
+        <#elseif optionalField.type.isComplexTypeReference()>
+${optionalIndent}${optionalName} = read_buffer.${helper.getDataReaderCall(optionalField.type)}logical_name="${optionalName}"${helper.getFieldOptions(typedField, parserArguments)}<#if hasParserArguments>, ${parsedList}</#if>)
+        <#else>
+            <#assign simpleTypeReference = optionalField.type.asSimpleTypeReference().orElseThrow()>
+${optionalIndent}${optionalName} = read_buffer.${helper.getDataReaderCall(optionalField.type)}(logical_name="${optionalName}", bit_length=<#if simpleTypeReference.isVstringTypeReference()>${helper.toParseExpression(optionalField, helper.intTypeReference, simpleTypeReference.asVstringTypeReference().orElseThrow().getLengthExpression(), parserArguments)}<#else>${simpleTypeReference.sizeInBits}</#if>${helper.getFieldOptions(typedField, parserArguments)}<#if hasParserArguments>, ${parsedList}</#if>)
         </#if>
                 <#break>
             <#case "padding">
