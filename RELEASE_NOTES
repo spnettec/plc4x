@@ -38,6 +38,13 @@ Bug Fixes
   `feature:install plc4j-driver-<name>` is all a Karaf 4.4
   container needs. The build verifies each feature resolves.
 
+- PLC4Go BACnet/IP read requests now advertise the configured
+  maxSegmentsAccepted value (default 16). Segmented responses
+  stay within the advertised segment count and aggregate byte
+  budget. The driver aborts the read with buffer-overflow when
+  the response exceeds either limit. Configure maxSegmentsAccepted
+  for devices that return larger segmented responses.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================
