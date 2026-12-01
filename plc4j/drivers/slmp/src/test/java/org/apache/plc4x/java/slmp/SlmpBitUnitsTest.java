@@ -20,11 +20,14 @@ package org.apache.plc4x.java.slmp;
 
 import java.util.HexFormat;
 import org.apache.plc4x.java.slmp.readwrite.SlmpMessage;
+import org.apache.plc4x.java.slmp.readwrite.SlmpMultiBlockWriteRequest;
+import org.apache.plc4x.java.slmp.readwrite.SlmpRandomWriteRequest;
 import org.apache.plc4x.java.slmp.readwrite.SlmpReadRequest;
 import org.apache.plc4x.java.slmp.readwrite.SlmpRequestFrame3E;
 import org.apache.plc4x.java.slmp.readwrite.SlmpWriteRequest;
 import org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased;
 import org.apache.plc4x.java.spi.buffers.bytebased.WriteBufferByteBased;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -60,5 +63,42 @@ class SlmpBitUnitsTest {
         WriteBufferByteBased output = new WriteBufferByteBased(new byte[bytes.length]);
         frame.serialize(output);
         assertArrayEquals(bytes, output.getBytes());
+    }
+
+    @Test
+    void randomWriteRetainsUnsignedLittleEndianValues() throws Exception {
+        SlmpRequestFrame3E frame = roundTripWrite(0x1402,
+                "500000FFFF03001C001000021400000201000000A8341264000090CDABDC0500A878563412");
+        SlmpRandomWriteRequest data = assertInstanceOf(SlmpRandomWriteRequest.class, frame.getRequestData());
+        assertEquals(2, data.getWordAccessPoints().size());
+        assertEquals(0xABCD, data.getWordAccessPoints().get(1).getValue());
+        assertEquals(1, data.getDoubleWordAccessPoints().size());
+        assertEquals(0x12345678L, data.getDoubleWordAccessPoints().get(0).getValue());
+    }
+
+    @Test
+    void multiBlockWriteKeepsWordAndBitBlocksSeparate() throws Exception {
+        SlmpRequestFrame3E frame = roundTripWrite(0x1406,
+                "500000FFFF030022001000061400000201000000A8020011112222000100B4010033330000009001000300");
+        SlmpMultiBlockWriteRequest data = assertInstanceOf(SlmpMultiBlockWriteRequest.class, frame.getRequestData());
+        assertEquals(2, data.getWordDeviceBlocks().size());
+        assertEquals(2, data.getWordDeviceBlocks().get(0).getNumberOfPoints());
+        assertArrayEquals(HexFormat.of().parseHex("11112222"), data.getWordDeviceBlocks().get(0).getWriteData());
+        assertEquals(1, data.getBitDeviceBlocks().size());
+        assertArrayEquals(HexFormat.of().parseHex("0300"), data.getBitDeviceBlocks().get(0).getWriteData());
+    }
+
+    private SlmpRequestFrame3E roundTripWrite(int command, String wire) throws Exception {
+        byte[] bytes = HexFormat.of().parseHex(wire);
+        ReadBufferByteBased input = new ReadBufferByteBased(bytes);
+        SlmpRequestFrame3E frame = assertInstanceOf(SlmpRequestFrame3E.class, SlmpMessage.staticParse(input));
+        assertEquals(bytes.length * 8, input.getPositionInBits());
+        assertEquals(command, frame.getCommand());
+        assertEquals(0, frame.getSubCommand());
+        assertEquals(bytes.length, frame.getLengthInBytes());
+        WriteBufferByteBased output = new WriteBufferByteBased(new byte[bytes.length]);
+        frame.serialize(output);
+        assertArrayEquals(bytes, output.getBytes());
+        return frame;
     }
 }

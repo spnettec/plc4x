@@ -80,3 +80,63 @@ func TestSlmpBitAndWordWireFormats(t *testing.T) {
 		})
 	}
 }
+
+func TestSlmpRandomWriteWireFormat(t *testing.T) {
+	frame := roundTripSlmpWrite(t, 0x1402, "500000FFFF03001C001000021400000201000000A8341264000090CDABDC0500A878563412")
+	data, ok := frame.GetRequestData().(SlmpRandomWriteRequest)
+	if !ok {
+		t.Fatalf("expected random write data, got %T", frame.GetRequestData())
+	}
+	words := data.GetWordAccessPoints()
+	doubleWords := data.GetDoubleWordAccessPoints()
+	if len(words) != 2 || words[1].GetValue() != 0xABCD {
+		t.Fatalf("unexpected word values: %v", words)
+	}
+	if len(doubleWords) != 1 || doubleWords[0].GetValue() != 0x12345678 {
+		t.Fatalf("unexpected double-word values: %v", doubleWords)
+	}
+}
+
+func TestSlmpMultiBlockWriteWireFormat(t *testing.T) {
+	frame := roundTripSlmpWrite(t, 0x1406, "500000FFFF030022001000061400000201000000A8020011112222000100B4010033330000009001000300")
+	data, ok := frame.GetRequestData().(SlmpMultiBlockWriteRequest)
+	if !ok {
+		t.Fatalf("expected multi-block write data, got %T", frame.GetRequestData())
+	}
+	words := data.GetWordDeviceBlocks()
+	bits := data.GetBitDeviceBlocks()
+	if len(words) != 2 || words[0].GetNumberOfPoints() != 2 || !bytes.Equal(words[0].GetWriteData(), []byte{0x11, 0x11, 0x22, 0x22}) {
+		t.Fatalf("unexpected word blocks: %v", words)
+	}
+	if len(bits) != 1 || !bytes.Equal(bits[0].GetWriteData(), []byte{0x03, 0x00}) {
+		t.Fatalf("unexpected bit blocks: %v", bits)
+	}
+}
+
+func roundTripSlmpWrite(t *testing.T, command uint16, wireHex string) SlmpRequestFrame3E {
+	t.Helper()
+	wire, err := hex.DecodeString(wireHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := utils.NewReadBufferByteBased(wire)
+	message, err := SlmpMessageParseWithBuffer[SlmpMessage](t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, ok := message.(SlmpRequestFrame3E)
+	if !ok {
+		t.Fatalf("expected a 3E write request, got %T", message)
+	}
+	if input.HasMore(1) || frame.GetCommand() != command || frame.GetSubCommand() != 0 {
+		t.Fatal("incorrect frame consumption or write command")
+	}
+	encoded, err := frame.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(wire, encoded) {
+		t.Fatalf("changed wire bytes: %X", encoded)
+	}
+	return frame
+}

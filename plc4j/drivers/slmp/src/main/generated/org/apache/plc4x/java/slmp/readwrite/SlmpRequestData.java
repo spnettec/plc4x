@@ -54,6 +54,10 @@ public abstract class SlmpRequestData implements Message {
       builder = SlmpMultiBlockReadRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
     } else if (EvaluationHelper.equals(command, (int) (0x1401))) {
       builder = SlmpWriteRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
+    } else if (EvaluationHelper.equals(command, (int) (0x1402))) {
+      builder = SlmpRandomWriteRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
+    } else if (EvaluationHelper.equals(command, (int) (0x1406))) {
+      builder = SlmpMultiBlockWriteRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
     }
     if (builder == null) {
       throw new BufferException("Unsupported case for discriminated type parameters parameters [command]");

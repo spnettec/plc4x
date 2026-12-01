@@ -47,8 +47,11 @@ namespace org.apache.plc4net.drivers.slmp
         private const int PollIntervalMs = 2;
         private const int DefaultRequestTimeoutMs = 5000;
         private const int MaxRandomReadPoints = 192;
+        private const int MaxRandomWritePoints = 160;
         private const int MaxMultiBlockReadBlocks = 120;
         private const int MaxMultiBlockReadPoints = 960;
+        private const int MaxMultiBlockWriteBlocks = 120;
+        private const int MaxMultiBlockWriteCost = 960;
         private const ushort DefaultMonitoringTimer = 16;
 
         private static readonly DefaultPlcConnectionMetadata Metadata = new DefaultPlcConnectionMetadata
@@ -348,63 +351,294 @@ namespace org.apache.plc4net.drivers.slmp
             public int BlockPoints => Tag.IsBitDevice ? (Tag.Quantity + 15) / 16 : Tag.NumberOfPoints;
         }
 
+        private sealed record WriteItem(string Name, SlmpTag Tag, byte[] Data)
+        {
+            public int BlockPoints => Tag.IsBitDevice ? (Tag.Quantity + 15) / 16 : Tag.NumberOfPoints;
+
+            public byte[] BlockData
+            {
+                get
+                {
+                    if (!Tag.IsBitDevice)
+                        return Data;
+                    var words = new byte[BlockPoints * 2];
+                    for (var i = 0; i < Tag.Quantity; i++)
+                    {
+                        var set = i % 2 == 0 ? (Data[i / 2] & 0x10) != 0 : (Data[i / 2] & 0x01) != 0;
+                        if (set)
+                            words[i / 8] |= (byte)(1 << i % 8);
+                    }
+                    return words;
+                }
+            }
+        }
+
         public async Task<IPlcWriteResponse> Write(
             DefaultPlcWriteRequest request, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var results = new Dictionary<string, PlcResponseCode>();
-            foreach (var name in request.TagNames)
+            var names = request.TagNames.ToArray();
+            var pendingRandomItems = new List<WriteItem>();
+            var pendingBlockItems = new List<WriteItem>();
+            foreach (var name in names)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (request.GetTagByName(name) is not SlmpTag tag)
                 {
+                    await FlushPendingWrites(pendingRandomItems, pendingBlockItems, results, cancellationToken)
+                        .ConfigureAwait(false);
                     results[name] = PlcResponseCode.InvalidAddress;
                     continue;
                 }
-
-                try
+                var data = Encode(tag, request.GetValue(name));
+                if (data == null)
                 {
-                    var data = Encode(tag, request.GetValue(name));
-                    if (data == null)
-                    {
-                        results[name] = PlcResponseCode.InvalidData;
-                        continue;
-                    }
-
-                    var write = new SlmpWriteRequest(
-                        (uint)tag.DeviceNumber, tag.DeviceCode, checked((ushort)tag.NumberOfPoints), data);
-                    var subCommand = tag.IsBitDevice ? (ushort)1 : (ushort)0;
-                    var frame = new SlmpRequestFrame3E(_monitoringTimer, 0x1401, subCommand, write);
-                    var response = await ExchangeAsync(frame, cancellationToken).ConfigureAwait(false);
-                    if (response.EndCode != 0)
-                    {
-                        Logger.LogWarning("SLMP returned end code 0x{EndCode:X4} for write tag {TagName}",
-                            response.EndCode, name);
-                        results[name] = PlcResponseCode.RemoteError;
-                    }
-                    else
-                    {
-                        // A successful 3E Batch Write response contains only the end code.
-                        results[name] = response.ResponseData.Length == 0
-                            ? PlcResponseCode.Ok
-                            : PlcResponseCode.RemoteError;
-                    }
+                    await FlushPendingWrites(pendingRandomItems, pendingBlockItems, results, cancellationToken)
+                        .ConfigureAwait(false);
+                    results[name] = PlcResponseCode.InvalidData;
+                    continue;
                 }
-                catch (OperationCanceledException)
+                var item = new WriteItem(name, tag, data);
+                if (!tag.IsBitDevice && !tag.ExplicitRange && tag.Quantity == 1 &&
+                    (data.Length == 2 || data.Length == 4))
                 {
-                    throw;
+                    await FlushMultiBlockWrites(pendingBlockItems, results, cancellationToken)
+                        .ConfigureAwait(false);
+                    pendingBlockItems.Clear();
+                    pendingRandomItems.Add(item);
                 }
-                catch (TimeoutException ex)
+                else if (tag.ExplicitRange && (!tag.IsBitDevice || tag.Quantity % 16 == 0))
                 {
-                    Logger.LogWarning(ex, "SLMP write of tag '{TagName}' timed out", name);
-                    results[name] = PlcResponseCode.RequestTimeout;
+                    await FlushRandomWrites(pendingRandomItems, results, cancellationToken).ConfigureAwait(false);
+                    pendingRandomItems.Clear();
+                    pendingBlockItems.Add(item);
                 }
-                catch (Exception ex)
+                else
                 {
-                    Logger.LogWarning(ex, "SLMP write of tag '{TagName}' failed", name);
-                    results[name] = PlcResponseCode.InternalError;
+                    await FlushPendingWrites(pendingRandomItems, pendingBlockItems, results, cancellationToken)
+                        .ConfigureAwait(false);
+                    await WriteBatchItem(item, results, cancellationToken).ConfigureAwait(false);
                 }
             }
-            return new DefaultPlcWriteResponse(request, results);
+            await FlushPendingWrites(pendingRandomItems, pendingBlockItems, results, cancellationToken)
+                .ConfigureAwait(false);
+
+            var ordered = names.Where(results.ContainsKey)
+                .ToDictionary(name => name, name => results[name]);
+            return new DefaultPlcWriteResponse(request, ordered);
+        }
+
+        private async Task FlushPendingWrites(
+            List<WriteItem> randomItems, List<WriteItem> blockItems,
+            Dictionary<string, PlcResponseCode> results, CancellationToken cancellationToken)
+        {
+            await FlushRandomWrites(randomItems, results, cancellationToken).ConfigureAwait(false);
+            await FlushMultiBlockWrites(blockItems, results, cancellationToken).ConfigureAwait(false);
+            randomItems.Clear();
+            blockItems.Clear();
+        }
+
+        private async Task FlushRandomWrites(
+            List<WriteItem> items, Dictionary<string, PlcResponseCode> results,
+            CancellationToken cancellationToken)
+        {
+            if (items.Count < 2 || HasOverlappingAddresses(items, cancellationToken))
+            {
+                foreach (var item in items)
+                    await WriteBatchItem(item, results, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            var remaining = new List<WriteItem>(items);
+            while (remaining.Count >= 2)
+            {
+                var words = remaining.Where(item => item.Data.Length == 2)
+                    .Take(MaxRandomWritePoints).ToArray();
+                var doubleWords = remaining.Where(item => item.Data.Length == 4)
+                    .Take(MaxRandomWritePoints - words.Length).ToArray();
+                var group = words.Concat(doubleWords).ToArray();
+                if (group.Length < 2)
+                    break;
+                await WriteRandomGroup(group, words.Length, doubleWords.Length, results, cancellationToken)
+                    .ConfigureAwait(false);
+                var selected = group.ToHashSet();
+                remaining.RemoveAll(selected.Contains);
+            }
+
+            foreach (var item in remaining)
+                await WriteBatchItem(item, results, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static bool HasOverlappingAddresses(
+            IReadOnlyList<WriteItem> items, CancellationToken cancellationToken)
+        {
+            foreach (var deviceItems in items.GroupBy(item => item.Tag.DeviceCode))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var previousEnd = -1;
+                foreach (var item in deviceItems.OrderBy(item => item.Tag.DeviceNumber))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (item.Tag.DeviceNumber < previousEnd)
+                        return true;
+                    previousEnd = Math.Max(previousEnd,
+                        item.Tag.DeviceNumber + item.Tag.NumberOfPoints);
+                }
+            }
+            return false;
+        }
+
+        private async Task FlushMultiBlockWrites(
+            List<WriteItem> items, Dictionary<string, PlcResponseCode> results,
+            CancellationToken cancellationToken)
+        {
+            if (items.Count < 2 || HasOverlappingAddresses(items, cancellationToken))
+            {
+                foreach (var item in items)
+                    await WriteBatchItem(item, results, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            var offset = 0;
+            while (offset < items.Count)
+            {
+                var count = 0;
+                var cost = 0;
+                while (offset + count < items.Count && count < MaxMultiBlockWriteBlocks)
+                {
+                    var nextCost = 4 + items[offset + count].BlockPoints;
+                    if (cost + nextCost > MaxMultiBlockWriteCost)
+                        break;
+                    cost += nextCost;
+                    count++;
+                }
+                if (count < 2)
+                {
+                    await WriteBatchItem(items[offset], results, cancellationToken).ConfigureAwait(false);
+                    offset++;
+                    continue;
+                }
+                await WriteMultiBlockGroup(items.Skip(offset).Take(count).ToArray(), results, cancellationToken)
+                    .ConfigureAwait(false);
+                offset += count;
+            }
+        }
+
+        private async Task WriteMultiBlockGroup(
+            WriteItem[] items, Dictionary<string, PlcResponseCode> results,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var words = items.Where(item => !item.Tag.IsBitDevice).Select(ToWriteBlock).ToList();
+                var bits = items.Where(item => item.Tag.IsBitDevice).Select(ToWriteBlock).ToList();
+                var data = new SlmpMultiBlockWriteRequest(
+                    checked((byte)words.Count), checked((byte)bits.Count), words, bits);
+                var response = await ExchangeAsync(
+                    new SlmpRequestFrame3E(_monitoringTimer, 0x1406, 0, data), cancellationToken)
+                    .ConfigureAwait(false);
+                var code = response.EndCode == 0 && response.ResponseData.Length == 0
+                    ? PlcResponseCode.Ok
+                    : PlcResponseCode.RemoteError;
+                if (response.EndCode != 0)
+                    Logger.LogWarning("SLMP returned end code 0x{EndCode:X4} for Multi-block Write", response.EndCode);
+                SetWriteResults(items, results, code);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (TimeoutException ex)
+            {
+                Logger.LogWarning(ex, "SLMP Multi-block Write timed out");
+                SetWriteResults(items, results, PlcResponseCode.RequestTimeout);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "SLMP Multi-block Write failed");
+                SetWriteResults(items, results, PlcResponseCode.InternalError);
+            }
+        }
+
+        private static SlmpDeviceWriteBlock ToWriteBlock(WriteItem item) => new SlmpDeviceWriteBlock(
+            (uint)item.Tag.DeviceNumber, item.Tag.DeviceCode,
+            checked((ushort)item.BlockPoints), item.BlockData);
+
+        private async Task WriteRandomGroup(
+            WriteItem[] items, int wordCount, int doubleWordCount,
+            Dictionary<string, PlcResponseCode> results, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var words = items.Take(wordCount).Select(item => new SlmpWordWriteItem(
+                    (uint)item.Tag.DeviceNumber, item.Tag.DeviceCode,
+                    (ushort)(item.Data[0] | item.Data[1] << 8))).ToList();
+                var doubleWords = items.Skip(wordCount).Take(doubleWordCount)
+                    .Select(item => new SlmpDoubleWordWriteItem(
+                        (uint)item.Tag.DeviceNumber, item.Tag.DeviceCode,
+                        (uint)(item.Data[0] | item.Data[1] << 8 | item.Data[2] << 16 | item.Data[3] << 24)))
+                    .ToList();
+                var data = new SlmpRandomWriteRequest(
+                    checked((byte)wordCount), checked((byte)doubleWordCount), words, doubleWords);
+                var response = await ExchangeAsync(
+                    new SlmpRequestFrame3E(_monitoringTimer, 0x1402, 0, data), cancellationToken)
+                    .ConfigureAwait(false);
+                var code = response.EndCode == 0 && response.ResponseData.Length == 0
+                    ? PlcResponseCode.Ok
+                    : PlcResponseCode.RemoteError;
+                if (response.EndCode != 0)
+                    Logger.LogWarning("SLMP returned end code 0x{EndCode:X4} for Random Write", response.EndCode);
+                SetWriteResults(items, results, code);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (TimeoutException ex)
+            {
+                Logger.LogWarning(ex, "SLMP Random Write timed out");
+                SetWriteResults(items, results, PlcResponseCode.RequestTimeout);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "SLMP Random Write failed");
+                SetWriteResults(items, results, PlcResponseCode.InternalError);
+            }
+        }
+
+        private async Task WriteBatchItem(
+            WriteItem item, Dictionary<string, PlcResponseCode> results,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var tag = item.Tag;
+                var write = new SlmpWriteRequest(
+                    (uint)tag.DeviceNumber, tag.DeviceCode, checked((ushort)tag.NumberOfPoints), item.Data);
+                var subCommand = tag.IsBitDevice ? (ushort)1 : (ushort)0;
+                var response = await ExchangeAsync(
+                    new SlmpRequestFrame3E(_monitoringTimer, 0x1401, subCommand, write), cancellationToken)
+                    .ConfigureAwait(false);
+                if (response.EndCode != 0)
+                    Logger.LogWarning("SLMP returned end code 0x{EndCode:X4} for write tag {TagName}",
+                        response.EndCode, item.Name);
+                results[item.Name] = response.EndCode == 0 && response.ResponseData.Length == 0
+                    ? PlcResponseCode.Ok
+                    : PlcResponseCode.RemoteError;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (TimeoutException ex)
+            {
+                Logger.LogWarning(ex, "SLMP write of tag '{TagName}' timed out", item.Name);
+                results[item.Name] = PlcResponseCode.RequestTimeout;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "SLMP write of tag '{TagName}' failed", item.Name);
+                results[item.Name] = PlcResponseCode.InternalError;
+            }
+        }
+
+        private static void SetWriteResults(IEnumerable<WriteItem> items,
+            Dictionary<string, PlcResponseCode> results, PlcResponseCode code)
+        {
+            foreach (var item in items)
+                results[item.Name] = code;
         }
 
         private static byte[]? Encode(SlmpTag tag, object? value)
