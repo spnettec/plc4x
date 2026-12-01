@@ -736,7 +736,15 @@ public enum KnxDatapointType {
 
   DPT_TempRoomSetpSetF16_4((long) 354L, (int) 100, PlcValueType.Struct, "Temperature setpoint setting for 4 HVAC Modes", "DPST-275-100", KnxDatapointMainType.DPT_F16F16F16F16),
 
-  DPT_TempRoomSetpSetShiftF16_4((long) 355L, (int) 101, PlcValueType.Struct, "Temperature setpoint shift setting for 4 HVAC Modes", "DPST-275-101", KnxDatapointMainType.DPT_F16F16F16F16);
+  DPT_TempRoomSetpSetShiftF16_4((long) 355L, (int) 101, PlcValueType.Struct, "Temperature setpoint shift setting for 4 HVAC Modes", "DPST-275-101", KnxDatapointMainType.DPT_F16F16F16F16),
+
+  DPT_Value_ReactivePower((long) 356L, (int) 81, PlcValueType.REAL, "reactive power (VAr)", "DPST-14-81", KnxDatapointMainType.DPT_4_BYTE_FLOAT_VALUE),
+
+  DPT_Colour_HSVW((long) 357L, (int) 601, PlcValueType.Struct, "Colour HSVW", "DPST-251-601", KnxDatapointMainType.DPT_COLOUR_RGBW),
+
+  DPT_Relative_Control_HSVW((long) 358L, (int) 601, PlcValueType.Struct, "HSVW relative control", "DPST-252-601", KnxDatapointMainType.DPT_RELATIVE_CONTROL_RGBW),
+
+  DPT_Relative_Control_HSV((long) 359L, (int) 601, PlcValueType.Struct, "Relative Control HSV", "DPST-254-601", KnxDatapointMainType.DPT_RELATIVE_CONTROL_RGB);
 
   private static final Map<Long, KnxDatapointType> map;
 

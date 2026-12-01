@@ -209,7 +209,7 @@ public enum KnxManufacturer {
 
   M_VESTAMATIC((int) 91, (int) 130, "Vestamatic"),
 
-  M_MDT_TECHNOLOGIES((int) 92, (int) 131, "MDT technologies"),
+  M_MDT_TECHNOLOGIES((int) 92, (int) 131, "MDT technologies GmbH"),
 
   M_WARENDORFER_KUECHEN_GMBH((int) 93, (int) 132, "Warendorfer Küchen GmbH"),
 
@@ -1345,7 +1345,7 @@ public enum KnxManufacturer {
 
   M_SCHIDERON_ELECTRIC_ASIA_LIMITED((int) 659, (int) 717, "SCHIDERON ELECTRIC (ASIA) LIMITED"),
 
-  M_3R((int) 660, (int) 718, "3R"),
+  M_3R((int) 660, (int) 718, "AVAX"),
 
   M_ARKLYFE((int) 661, (int) 719, "Arklyfe"),
 
@@ -1585,7 +1585,7 @@ public enum KnxManufacturer {
 
   M_CHANNEL_SMART_BUILDINGS((int) 779, (int) 840, "Channel Smart Buildings"),
 
-  M_NANJING_KLEVEN_ELECTRONIC_TECHNOLOGY_CO___LTD((int) 780, (int) 841, "Nanjing Kleven Electronic Technology Co., Ltd"),
+  M_NANJING_KLEVEN_ELECTRONIC_TECHNOLOGY_CO___LTD((int) 780, (int) 841, "Nanjing Huifeng Intelligent Control Technology"),
 
   M_ZHEJIANG_CHATNOW_NEW_MATERIAL_TECHNOLOGY_CO___LTD((int) 781, (int) 842, "Zhejiang Chatnow New Material Technology Co., Ltd"),
 
@@ -1645,7 +1645,7 @@ public enum KnxManufacturer {
 
   M_KEMCOM_GMBH((int) 809, (int) 870, "KemCom GmbH"),
 
-  M_NANJING_PUIETEL_I_O_T_TECHNOLOGY_CO___LTD((int) 810, (int) 871, "Nanjing puietel I.O.T Technology Co., Ltd"),
+  M_NANJING_PUIETEL_I_O_T_TECHNOLOGY_CO___LTD((int) 810, (int) 871, "PUIETEL"),
 
   M_DOMUSFLOW((int) 811, (int) 872, "DomusFlow"),
 
@@ -1709,7 +1709,37 @@ public enum KnxManufacturer {
 
   M_ABB___RESERVED((int) 841, (int) 43954, "ABB - reserved"),
 
-  M_BUSCH_JAEGER_ELEKTRO___RESERVED((int) 842, (int) 43959, "Busch-Jaeger Elektro - reserved");
+  M_BUSCH_JAEGER_ELEKTRO___RESERVED((int) 842, (int) 43959, "Busch-Jaeger Elektro - reserved"),
+
+  M_4C_GLOBAL_B_V_((int) 843, (int) 903, "4c Global B.V."),
+
+  M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD((int) 844, (int) 904, "Zhuhai Shengchang Electronics Co., Ltd"),
+
+  M_VARIBITS_AS((int) 845, (int) 905, "Varibits AS"),
+
+  M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD((int) 846, (int) 906, "Ningbo shi yinzhou Sixin Import & Export Co.Ltd"),
+
+  M_BLACK_HORSE((int) 847, (int) 907, "BLACK HORSE"),
+
+  M_GREVIORA((int) 848, (int) 908, "GREVIORA"),
+
+  M_INNOVERA_TECHNOLOGIES((int) 849, (int) 909, "Innovera Technologies"),
+
+  M_LAUX_GEBAEUDE_TECHNIK_GMBH((int) 850, (int) 910, "Laux-Gebäude-Technik GmbH"),
+
+  M_WONDER_SMART_HOME((int) 851, (int) 911, "Wonder Smart Home"),
+
+  M_AVTS((int) 852, (int) 912, "AVTS"),
+
+  M_CLEVEROOM((int) 853, (int) 913, "Cleveroom"),
+
+  M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_((int) 854, (int) 914, "Guangzhou MCOHome Technology CO., Ltd."),
+
+  M_INTTECHNO((int) 855, (int) 915, "INTTECHNO"),
+
+  M_HANGZHOU_RISUN_CABLE_CO___LTD_((int) 856, (int) 916, "Hangzhou Risun Cable Co., Ltd."),
+
+  M_THINKNX((int) 857, (int) 917, "Thinknx");
 
   private static final Map<Integer, KnxManufacturer> map;
 

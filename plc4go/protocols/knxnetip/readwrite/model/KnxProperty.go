@@ -123,7 +123,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _dayOfMonthErr != nil {
 			return nil, errors.Wrap(_dayOfMonthErr, "Error parsing 'dayOfMonth' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(dayOfMonth)
+		_map["dayOfMonth"] = values.NewPlcUSINT(dayOfMonth)
 		_ = dayOfMonth // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -136,7 +136,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _monthErr != nil {
 			return nil, errors.Wrap(_monthErr, "Error parsing 'month' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(month)
+		_map["month"] = values.NewPlcUSINT(month)
 		_ = month // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -149,7 +149,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _yearErr != nil {
 			return nil, errors.Wrap(_yearErr, "Error parsing 'year' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(year)
+		_map["year"] = values.NewPlcUSINT(year)
 		_ = year // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 		readBuffer.CloseContext("KnxProperty")
 		return values.NewPlcStruct(_map), nil
@@ -162,7 +162,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _dayErr != nil {
 			return nil, errors.Wrap(_dayErr, "Error parsing 'day' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(day)
+		_map["day"] = values.NewPlcUSINT(day)
 		_ = day // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (hour)
@@ -170,7 +170,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _hourErr != nil {
 			return nil, errors.Wrap(_hourErr, "Error parsing 'hour' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(hour)
+		_map["hour"] = values.NewPlcUSINT(hour)
 		_ = hour // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -183,7 +183,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _minutesErr != nil {
 			return nil, errors.Wrap(_minutesErr, "Error parsing 'minutes' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(minutes)
+		_map["minutes"] = values.NewPlcUSINT(minutes)
 		_ = minutes // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -196,7 +196,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _secondsErr != nil {
 			return nil, errors.Wrap(_secondsErr, "Error parsing 'seconds' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(seconds)
+		_map["seconds"] = values.NewPlcUSINT(seconds)
 		_ = seconds // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 		readBuffer.CloseContext("KnxProperty")
 		return values.NewPlcStruct(_map), nil
@@ -263,7 +263,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _disableErr != nil {
 			return nil, errors.Wrap(_disableErr, "Error parsing 'disable' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(disable)
+		_map["disable"] = values.NewPlcBOOL(disable)
 		_ = disable // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -276,7 +276,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _pollingSoftNrErr != nil {
 			return nil, errors.Wrap(_pollingSoftNrErr, "Error parsing 'pollingSoftNr' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(pollingSoftNr)
+		_map["pollingSoftNr"] = values.NewPlcUSINT(pollingSoftNr)
 		_ = pollingSoftNr // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 		readBuffer.CloseContext("KnxProperty")
 		return values.NewPlcStruct(_map), nil
@@ -299,7 +299,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _yearErr != nil {
 			return nil, errors.Wrap(_yearErr, "Error parsing 'year' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(year)
+		_map["year"] = values.NewPlcUSINT(year)
 		_ = year // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -312,7 +312,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _monthErr != nil {
 			return nil, errors.Wrap(_monthErr, "Error parsing 'month' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(month)
+		_map["month"] = values.NewPlcUSINT(month)
 		_ = month // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -325,7 +325,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _dayOfMonthErr != nil {
 			return nil, errors.Wrap(_dayOfMonthErr, "Error parsing 'dayOfMonth' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(dayOfMonth)
+		_map["dayOfMonth"] = values.NewPlcUSINT(dayOfMonth)
 		_ = dayOfMonth // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (dayOfWeek)
@@ -333,7 +333,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _dayOfWeekErr != nil {
 			return nil, errors.Wrap(_dayOfWeekErr, "Error parsing 'dayOfWeek' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(dayOfWeek)
+		_map["dayOfWeek"] = values.NewPlcUSINT(dayOfWeek)
 		_ = dayOfWeek // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (hour)
@@ -341,7 +341,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _hourErr != nil {
 			return nil, errors.Wrap(_hourErr, "Error parsing 'hour' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(hour)
+		_map["hour"] = values.NewPlcUSINT(hour)
 		_ = hour // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -354,7 +354,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _minutesErr != nil {
 			return nil, errors.Wrap(_minutesErr, "Error parsing 'minutes' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(minutes)
+		_map["minutes"] = values.NewPlcUSINT(minutes)
 		_ = minutes // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -367,7 +367,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _secondsErr != nil {
 			return nil, errors.Wrap(_secondsErr, "Error parsing 'seconds' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(seconds)
+		_map["seconds"] = values.NewPlcUSINT(seconds)
 		_ = seconds // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (fault)
@@ -375,7 +375,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _faultErr != nil {
 			return nil, errors.Wrap(_faultErr, "Error parsing 'fault' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(fault)
+		_map["fault"] = values.NewPlcBOOL(fault)
 		_ = fault // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (workingDay)
@@ -383,7 +383,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _workingDayErr != nil {
 			return nil, errors.Wrap(_workingDayErr, "Error parsing 'workingDay' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(workingDay)
+		_map["workingDay"] = values.NewPlcBOOL(workingDay)
 		_ = workingDay // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (noWd)
@@ -391,7 +391,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _noWdErr != nil {
 			return nil, errors.Wrap(_noWdErr, "Error parsing 'noWd' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(noWd)
+		_map["noWd"] = values.NewPlcBOOL(noWd)
 		_ = noWd // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (noYear)
@@ -399,7 +399,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _noYearErr != nil {
 			return nil, errors.Wrap(_noYearErr, "Error parsing 'noYear' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(noYear)
+		_map["noYear"] = values.NewPlcBOOL(noYear)
 		_ = noYear // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (noDate)
@@ -407,7 +407,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _noDateErr != nil {
 			return nil, errors.Wrap(_noDateErr, "Error parsing 'noDate' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(noDate)
+		_map["noDate"] = values.NewPlcBOOL(noDate)
 		_ = noDate // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (noDayOfWeek)
@@ -415,7 +415,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _noDayOfWeekErr != nil {
 			return nil, errors.Wrap(_noDayOfWeekErr, "Error parsing 'noDayOfWeek' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(noDayOfWeek)
+		_map["noDayOfWeek"] = values.NewPlcBOOL(noDayOfWeek)
 		_ = noDayOfWeek // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (noTime)
@@ -423,7 +423,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _noTimeErr != nil {
 			return nil, errors.Wrap(_noTimeErr, "Error parsing 'noTime' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(noTime)
+		_map["noTime"] = values.NewPlcBOOL(noTime)
 		_ = noTime // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (standardSummerTime)
@@ -431,7 +431,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _standardSummerTimeErr != nil {
 			return nil, errors.Wrap(_standardSummerTimeErr, "Error parsing 'standardSummerTime' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(standardSummerTime)
+		_map["standardSummerTime"] = values.NewPlcBOOL(standardSummerTime)
 		_ = standardSummerTime // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (qualityOfClock)
@@ -439,7 +439,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _qualityOfClockErr != nil {
 			return nil, errors.Wrap(_qualityOfClockErr, "Error parsing 'qualityOfClock' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(qualityOfClock)
+		_map["qualityOfClock"] = values.NewPlcBOOL(qualityOfClock)
 		_ = qualityOfClock // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -657,7 +657,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _magicNumberErr != nil {
 			return nil, errors.Wrap(_magicNumberErr, "Error parsing 'magicNumber' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(magicNumber)
+		_map["magicNumber"] = values.NewPlcUSINT(magicNumber)
 		_ = magicNumber // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (versionNumber)
@@ -665,7 +665,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _versionNumberErr != nil {
 			return nil, errors.Wrap(_versionNumberErr, "Error parsing 'versionNumber' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(versionNumber)
+		_map["versionNumber"] = values.NewPlcUSINT(versionNumber)
 		_ = versionNumber // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (revisionNumber)
@@ -673,7 +673,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _revisionNumberErr != nil {
 			return nil, errors.Wrap(_revisionNumberErr, "Error parsing 'revisionNumber' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(revisionNumber)
+		_map["revisionNumber"] = values.NewPlcUSINT(revisionNumber)
 		_ = revisionNumber // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 		readBuffer.CloseContext("KnxProperty")
 		return values.NewPlcStruct(_map), nil
@@ -686,7 +686,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _logNumberErr != nil {
 			return nil, errors.Wrap(_logNumberErr, "Error parsing 'logNumber' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(logNumber)
+		_map["logNumber"] = values.NewPlcUSINT(logNumber)
 		_ = logNumber // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (alarmPriority)
@@ -694,7 +694,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _alarmPriorityErr != nil {
 			return nil, errors.Wrap(_alarmPriorityErr, "Error parsing 'alarmPriority' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(alarmPriority)
+		_map["alarmPriority"] = values.NewPlcUSINT(alarmPriority)
 		_ = alarmPriority // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (applicationArea)
@@ -702,7 +702,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _applicationAreaErr != nil {
 			return nil, errors.Wrap(_applicationAreaErr, "Error parsing 'applicationArea' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(applicationArea)
+		_map["applicationArea"] = values.NewPlcUSINT(applicationArea)
 		_ = applicationArea // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (errorClass)
@@ -710,7 +710,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _errorClassErr != nil {
 			return nil, errors.Wrap(_errorClassErr, "Error parsing 'errorClass' field")
 		}
-		_map["Struct"] = values.NewPlcUSINT(errorClass)
+		_map["errorClass"] = values.NewPlcUSINT(errorClass)
 		_ = errorClass // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -723,7 +723,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _errorcodeSupErr != nil {
 			return nil, errors.Wrap(_errorcodeSupErr, "Error parsing 'errorcodeSup' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(errorcodeSup)
+		_map["errorcodeSup"] = values.NewPlcBOOL(errorcodeSup)
 		_ = errorcodeSup // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (alarmtextSup)
@@ -731,7 +731,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _alarmtextSupErr != nil {
 			return nil, errors.Wrap(_alarmtextSupErr, "Error parsing 'alarmtextSup' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(alarmtextSup)
+		_map["alarmtextSup"] = values.NewPlcBOOL(alarmtextSup)
 		_ = alarmtextSup // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (timestampSup)
@@ -739,7 +739,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _timestampSupErr != nil {
 			return nil, errors.Wrap(_timestampSupErr, "Error parsing 'timestampSup' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(timestampSup)
+		_map["timestampSup"] = values.NewPlcBOOL(timestampSup)
 		_ = timestampSup // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (ackSup)
@@ -747,7 +747,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _ackSupErr != nil {
 			return nil, errors.Wrap(_ackSupErr, "Error parsing 'ackSup' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(ackSup)
+		_map["ackSup"] = values.NewPlcBOOL(ackSup)
 		_ = ackSup // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Reserved Field (Just skip the bytes)
@@ -760,7 +760,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _lockedErr != nil {
 			return nil, errors.Wrap(_lockedErr, "Error parsing 'locked' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(locked)
+		_map["locked"] = values.NewPlcBOOL(locked)
 		_ = locked // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (alarmunack)
@@ -768,7 +768,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _alarmunackErr != nil {
 			return nil, errors.Wrap(_alarmunackErr, "Error parsing 'alarmunack' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(alarmunack)
+		_map["alarmunack"] = values.NewPlcBOOL(alarmunack)
 		_ = alarmunack // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 
 		// Simple Field (inalarm)
@@ -776,7 +776,7 @@ func KnxPropertyParseWithBuffer(ctx context.Context, readBuffer utils.ReadBuffer
 		if _inalarmErr != nil {
 			return nil, errors.Wrap(_inalarmErr, "Error parsing 'inalarm' field")
 		}
-		_map["Struct"] = values.NewPlcBOOL(inalarm)
+		_map["inalarm"] = values.NewPlcBOOL(inalarm)
 		_ = inalarm // TODO: temporary till we fix TIME stuff in golang (see above in the template)
 		readBuffer.CloseContext("KnxProperty")
 		return values.NewPlcStruct(_map), nil
@@ -917,13 +917,21 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 			return errors.Wrap(_err, "Error serializing 'value' field")
 		}
 	case propertyType == KnxPropertyDataType_PDT_DATE: // Struct
+		if value == nil || !value.IsStruct() {
+			return errors.New("expected a struct value")
+		}
+
 		// Reserved Field (Just skip the bytes)
 		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("reserved", 3, uint8(uint8(0x00))); _err != nil {
 			return errors.Wrap(_err, "Error serializing reserved field")
 		}
 
 		// Simple Field (dayOfMonth)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("dayOfMonth", 5, uint8(value.GetUint8())); _err != nil {
+		dayOfMonthValue := value.GetValue("dayOfMonth")
+		if dayOfMonthValue == nil || !dayOfMonthValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'dayOfMonth'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("dayOfMonth", 5, uint8(dayOfMonthValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'dayOfMonth' field")
 		}
 
@@ -933,7 +941,11 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (month)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("month", 4, uint8(value.GetUint8())); _err != nil {
+		monthValue := value.GetValue("month")
+		if monthValue == nil || !monthValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'month'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("month", 4, uint8(monthValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'month' field")
 		}
 
@@ -943,17 +955,33 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (year)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("year", 7, uint8(value.GetUint8())); _err != nil {
+		yearValue := value.GetValue("year")
+		if yearValue == nil || !yearValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'year'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("year", 7, uint8(yearValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'year' field")
 		}
 	case propertyType == KnxPropertyDataType_PDT_TIME: // Struct
+		if value == nil || !value.IsStruct() {
+			return errors.New("expected a struct value")
+		}
+
 		// Simple Field (day)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("day", 3, uint8(value.GetUint8())); _err != nil {
+		dayValue := value.GetValue("day")
+		if dayValue == nil || !dayValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'day'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("day", 3, uint8(dayValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'day' field")
 		}
 
 		// Simple Field (hour)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("hour", 5, uint8(value.GetUint8())); _err != nil {
+		hourValue := value.GetValue("hour")
+		if hourValue == nil || !hourValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'hour'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("hour", 5, uint8(hourValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'hour' field")
 		}
 
@@ -963,7 +991,11 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (minutes)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("minutes", 6, uint8(value.GetUint8())); _err != nil {
+		minutesValue := value.GetValue("minutes")
+		if minutesValue == nil || !minutesValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'minutes'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("minutes", 6, uint8(minutesValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'minutes' field")
 		}
 
@@ -973,7 +1005,11 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (seconds)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("seconds", 6, uint8(value.GetUint8())); _err != nil {
+		secondsValue := value.GetValue("seconds")
+		if secondsValue == nil || !secondsValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'seconds'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("seconds", 6, uint8(secondsValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'seconds' field")
 		}
 	case propertyType == KnxPropertyDataType_PDT_LONG: // DINT
@@ -1005,6 +1041,10 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 			}
 		}
 	case propertyType == KnxPropertyDataType_PDT_POLL_GROUP_SETTINGS: // Struct
+		if value == nil || !value.IsStruct() {
+			return errors.New("expected a struct value")
+		}
+
 		// Array Field (groupAddress)
 		for i := range uint32((2)) {
 			groupAddress := value.GetValue("groupAddress")
@@ -1015,7 +1055,11 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (disable)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("disable", value.GetBool()); _err != nil {
+		disableValue := value.GetValue("disable")
+		if disableValue == nil || !disableValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'disable'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("disable", disableValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'disable' field")
 		}
 
@@ -1025,7 +1069,11 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (pollingSoftNr)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("pollingSoftNr", 4, uint8(value.GetUint8())); _err != nil {
+		pollingSoftNrValue := value.GetValue("pollingSoftNr")
+		if pollingSoftNrValue == nil || !pollingSoftNrValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'pollingSoftNr'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("pollingSoftNr", 4, uint8(pollingSoftNrValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'pollingSoftNr' field")
 		}
 	case propertyType == KnxPropertyDataType_PDT_SHORT_CHAR_BLOCK: // List
@@ -1037,8 +1085,16 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 			}
 		}
 	case propertyType == KnxPropertyDataType_PDT_DATE_TIME: // Struct
+		if value == nil || !value.IsStruct() {
+			return errors.New("expected a struct value")
+		}
+
 		// Simple Field (year)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("year", 8, uint8(value.GetUint8())); _err != nil {
+		yearValue := value.GetValue("year")
+		if yearValue == nil || !yearValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'year'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("year", 8, uint8(yearValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'year' field")
 		}
 
@@ -1048,7 +1104,11 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (month)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("month", 4, uint8(value.GetUint8())); _err != nil {
+		monthValue := value.GetValue("month")
+		if monthValue == nil || !monthValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'month'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("month", 4, uint8(monthValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'month' field")
 		}
 
@@ -1058,17 +1118,29 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (dayOfMonth)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("dayOfMonth", 5, uint8(value.GetUint8())); _err != nil {
+		dayOfMonthValue := value.GetValue("dayOfMonth")
+		if dayOfMonthValue == nil || !dayOfMonthValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'dayOfMonth'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("dayOfMonth", 5, uint8(dayOfMonthValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'dayOfMonth' field")
 		}
 
 		// Simple Field (dayOfWeek)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("dayOfWeek", 3, uint8(value.GetUint8())); _err != nil {
+		dayOfWeekValue := value.GetValue("dayOfWeek")
+		if dayOfWeekValue == nil || !dayOfWeekValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'dayOfWeek'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("dayOfWeek", 3, uint8(dayOfWeekValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'dayOfWeek' field")
 		}
 
 		// Simple Field (hour)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("hour", 5, uint8(value.GetUint8())); _err != nil {
+		hourValue := value.GetValue("hour")
+		if hourValue == nil || !hourValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'hour'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("hour", 5, uint8(hourValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'hour' field")
 		}
 
@@ -1078,7 +1150,11 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (minutes)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("minutes", 6, uint8(value.GetUint8())); _err != nil {
+		minutesValue := value.GetValue("minutes")
+		if minutesValue == nil || !minutesValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'minutes'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("minutes", 6, uint8(minutesValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'minutes' field")
 		}
 
@@ -1088,52 +1164,92 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (seconds)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("seconds", 6, uint8(value.GetUint8())); _err != nil {
+		secondsValue := value.GetValue("seconds")
+		if secondsValue == nil || !secondsValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'seconds'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("seconds", 6, uint8(secondsValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'seconds' field")
 		}
 
 		// Simple Field (fault)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("fault", value.GetBool()); _err != nil {
+		faultValue := value.GetValue("fault")
+		if faultValue == nil || !faultValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'fault'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("fault", faultValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'fault' field")
 		}
 
 		// Simple Field (workingDay)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("workingDay", value.GetBool()); _err != nil {
+		workingDayValue := value.GetValue("workingDay")
+		if workingDayValue == nil || !workingDayValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'workingDay'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("workingDay", workingDayValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'workingDay' field")
 		}
 
 		// Simple Field (noWd)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noWd", value.GetBool()); _err != nil {
+		noWdValue := value.GetValue("noWd")
+		if noWdValue == nil || !noWdValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'noWd'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noWd", noWdValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'noWd' field")
 		}
 
 		// Simple Field (noYear)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noYear", value.GetBool()); _err != nil {
+		noYearValue := value.GetValue("noYear")
+		if noYearValue == nil || !noYearValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'noYear'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noYear", noYearValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'noYear' field")
 		}
 
 		// Simple Field (noDate)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noDate", value.GetBool()); _err != nil {
+		noDateValue := value.GetValue("noDate")
+		if noDateValue == nil || !noDateValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'noDate'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noDate", noDateValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'noDate' field")
 		}
 
 		// Simple Field (noDayOfWeek)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noDayOfWeek", value.GetBool()); _err != nil {
+		noDayOfWeekValue := value.GetValue("noDayOfWeek")
+		if noDayOfWeekValue == nil || !noDayOfWeekValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'noDayOfWeek'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noDayOfWeek", noDayOfWeekValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'noDayOfWeek' field")
 		}
 
 		// Simple Field (noTime)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noTime", value.GetBool()); _err != nil {
+		noTimeValue := value.GetValue("noTime")
+		if noTimeValue == nil || !noTimeValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'noTime'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("noTime", noTimeValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'noTime' field")
 		}
 
 		// Simple Field (standardSummerTime)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("standardSummerTime", value.GetBool()); _err != nil {
+		standardSummerTimeValue := value.GetValue("standardSummerTime")
+		if standardSummerTimeValue == nil || !standardSummerTimeValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'standardSummerTime'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("standardSummerTime", standardSummerTimeValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'standardSummerTime' field")
 		}
 
 		// Simple Field (qualityOfClock)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("qualityOfClock", value.GetBool()); _err != nil {
+		qualityOfClockValue := value.GetValue("qualityOfClock")
+		if qualityOfClockValue == nil || !qualityOfClockValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'qualityOfClock'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("qualityOfClock", qualityOfClockValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'qualityOfClock' field")
 		}
 
@@ -1302,38 +1418,74 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 			}
 		}
 	case propertyType == KnxPropertyDataType_PDT_VERSION: // Struct
+		if value == nil || !value.IsStruct() {
+			return errors.New("expected a struct value")
+		}
+
 		// Simple Field (magicNumber)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("magicNumber", 5, uint8(value.GetUint8())); _err != nil {
+		magicNumberValue := value.GetValue("magicNumber")
+		if magicNumberValue == nil || !magicNumberValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'magicNumber'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("magicNumber", 5, uint8(magicNumberValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'magicNumber' field")
 		}
 
 		// Simple Field (versionNumber)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("versionNumber", 5, uint8(value.GetUint8())); _err != nil {
+		versionNumberValue := value.GetValue("versionNumber")
+		if versionNumberValue == nil || !versionNumberValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'versionNumber'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("versionNumber", 5, uint8(versionNumberValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'versionNumber' field")
 		}
 
 		// Simple Field (revisionNumber)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("revisionNumber", 6, uint8(value.GetUint8())); _err != nil {
+		revisionNumberValue := value.GetValue("revisionNumber")
+		if revisionNumberValue == nil || !revisionNumberValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'revisionNumber'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("revisionNumber", 6, uint8(revisionNumberValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'revisionNumber' field")
 		}
 	case propertyType == KnxPropertyDataType_PDT_ALARM_INFO: // Struct
+		if value == nil || !value.IsStruct() {
+			return errors.New("expected a struct value")
+		}
+
 		// Simple Field (logNumber)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("logNumber", 8, uint8(value.GetUint8())); _err != nil {
+		logNumberValue := value.GetValue("logNumber")
+		if logNumberValue == nil || !logNumberValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'logNumber'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("logNumber", 8, uint8(logNumberValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'logNumber' field")
 		}
 
 		// Simple Field (alarmPriority)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("alarmPriority", 8, uint8(value.GetUint8())); _err != nil {
+		alarmPriorityValue := value.GetValue("alarmPriority")
+		if alarmPriorityValue == nil || !alarmPriorityValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'alarmPriority'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("alarmPriority", 8, uint8(alarmPriorityValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'alarmPriority' field")
 		}
 
 		// Simple Field (applicationArea)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("applicationArea", 8, uint8(value.GetUint8())); _err != nil {
+		applicationAreaValue := value.GetValue("applicationArea")
+		if applicationAreaValue == nil || !applicationAreaValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'applicationArea'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("applicationArea", 8, uint8(applicationAreaValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'applicationArea' field")
 		}
 
 		// Simple Field (errorClass)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("errorClass", 8, uint8(value.GetUint8())); _err != nil {
+		errorClassValue := value.GetValue("errorClass")
+		if errorClassValue == nil || !errorClassValue.IsUint8() {
+			return errors.New("missing or incompatible struct field 'errorClass'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteUint8("errorClass", 8, uint8(errorClassValue.GetUint8())); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'errorClass' field")
 		}
 
@@ -1343,22 +1495,38 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (errorcodeSup)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("errorcodeSup", value.GetBool()); _err != nil {
+		errorcodeSupValue := value.GetValue("errorcodeSup")
+		if errorcodeSupValue == nil || !errorcodeSupValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'errorcodeSup'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("errorcodeSup", errorcodeSupValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'errorcodeSup' field")
 		}
 
 		// Simple Field (alarmtextSup)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("alarmtextSup", value.GetBool()); _err != nil {
+		alarmtextSupValue := value.GetValue("alarmtextSup")
+		if alarmtextSupValue == nil || !alarmtextSupValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'alarmtextSup'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("alarmtextSup", alarmtextSupValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'alarmtextSup' field")
 		}
 
 		// Simple Field (timestampSup)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("timestampSup", value.GetBool()); _err != nil {
+		timestampSupValue := value.GetValue("timestampSup")
+		if timestampSupValue == nil || !timestampSupValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'timestampSup'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("timestampSup", timestampSupValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'timestampSup' field")
 		}
 
 		// Simple Field (ackSup)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("ackSup", value.GetBool()); _err != nil {
+		ackSupValue := value.GetValue("ackSup")
+		if ackSupValue == nil || !ackSupValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'ackSup'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("ackSup", ackSupValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'ackSup' field")
 		}
 
@@ -1368,17 +1536,29 @@ func KnxPropertySerializeWithWriteBuffer(ctx context.Context, writeBuffer utils.
 		}
 
 		// Simple Field (locked)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("locked", value.GetBool()); _err != nil {
+		lockedValue := value.GetValue("locked")
+		if lockedValue == nil || !lockedValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'locked'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("locked", lockedValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'locked' field")
 		}
 
 		// Simple Field (alarmunack)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("alarmunack", value.GetBool()); _err != nil {
+		alarmunackValue := value.GetValue("alarmunack")
+		if alarmunackValue == nil || !alarmunackValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'alarmunack'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("alarmunack", alarmunackValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'alarmunack' field")
 		}
 
 		// Simple Field (inalarm)
-		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("inalarm", value.GetBool()); _err != nil {
+		inalarmValue := value.GetValue("inalarm")
+		if inalarmValue == nil || !inalarmValue.IsBool() {
+			return errors.New("missing or incompatible struct field 'inalarm'")
+		}
+		if _err := /*TODO: migrate me*/ writeBuffer.WriteBit("inalarm", inalarmValue.GetBool()); _err != nil {
 			return errors.Wrap(_err, "Error serializing 'inalarm' field")
 		}
 	case propertyType == KnxPropertyDataType_PDT_BINARY_INFORMATION: // BOOL

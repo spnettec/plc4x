@@ -403,6 +403,10 @@ const (
 	KnxDatapointType_DPT_GeographicalLocation                     KnxDatapointType = 353
 	KnxDatapointType_DPT_TempRoomSetpSetF16_4                     KnxDatapointType = 354
 	KnxDatapointType_DPT_TempRoomSetpSetShiftF16_4                KnxDatapointType = 355
+	KnxDatapointType_DPT_Value_ReactivePower                      KnxDatapointType = 356
+	KnxDatapointType_DPT_Colour_HSVW                              KnxDatapointType = 357
+	KnxDatapointType_DPT_Relative_Control_HSVW                    KnxDatapointType = 358
+	KnxDatapointType_DPT_Relative_Control_HSV                     KnxDatapointType = 359
 )
 
 var KnxDatapointTypeValues []KnxDatapointType
@@ -766,6 +770,10 @@ func init() {
 		KnxDatapointType_DPT_GeographicalLocation,
 		KnxDatapointType_DPT_TempRoomSetpSetF16_4,
 		KnxDatapointType_DPT_TempRoomSetpSetShiftF16_4,
+		KnxDatapointType_DPT_Value_ReactivePower,
+		KnxDatapointType_DPT_Colour_HSVW,
+		KnxDatapointType_DPT_Relative_Control_HSVW,
+		KnxDatapointType_DPT_Relative_Control_HSV,
 	}
 }
 
@@ -1914,6 +1922,22 @@ func (e KnxDatapointType) Number() uint16 {
 	case 355:
 		{ /* '355' */
 			return 101
+		}
+	case 356:
+		{ /* '356' */
+			return 81
+		}
+	case 357:
+		{ /* '357' */
+			return 601
+		}
+	case 358:
+		{ /* '358' */
+			return 601
+		}
+	case 359:
+		{ /* '359' */
+			return 601
 		}
 	case 36:
 		{ /* '36' */
@@ -3355,6 +3379,22 @@ func (e KnxDatapointType) PlcValueTpe() values.PlcValueType {
 		}
 	case 355:
 		{ /* '355' */
+			return values.Struct
+		}
+	case 356:
+		{ /* '356' */
+			return values.REAL
+		}
+	case 357:
+		{ /* '357' */
+			return values.Struct
+		}
+	case 358:
+		{ /* '358' */
+			return values.Struct
+		}
+	case 359:
+		{ /* '359' */
 			return values.Struct
 		}
 	case 36:
@@ -4799,6 +4839,22 @@ func (e KnxDatapointType) Name() string {
 		{ /* '355' */
 			return "Temperature setpoint shift setting for 4 HVAC Modes"
 		}
+	case 356:
+		{ /* '356' */
+			return "reactive power (VAr)"
+		}
+	case 357:
+		{ /* '357' */
+			return "Colour HSVW"
+		}
+	case 358:
+		{ /* '358' */
+			return "HSVW relative control"
+		}
+	case 359:
+		{ /* '359' */
+			return "Relative Control HSV"
+		}
 	case 36:
 		{ /* '36' */
 			return "start/stop"
@@ -6240,6 +6296,22 @@ func (e KnxDatapointType) Id() string {
 	case 355:
 		{ /* '355' */
 			return "DPST-275-101"
+		}
+	case 356:
+		{ /* '356' */
+			return "DPST-14-81"
+		}
+	case 357:
+		{ /* '357' */
+			return "DPST-251-601"
+		}
+	case 358:
+		{ /* '358' */
+			return "DPST-252-601"
+		}
+	case 359:
+		{ /* '359' */
+			return "DPST-254-601"
 		}
 	case 36:
 		{ /* '36' */
@@ -7683,6 +7755,22 @@ func (e KnxDatapointType) DatapointMainType() KnxDatapointMainType {
 		{ /* '355' */
 			return KnxDatapointMainType_DPT_F16F16F16F16
 		}
+	case 356:
+		{ /* '356' */
+			return KnxDatapointMainType_DPT_4_BYTE_FLOAT_VALUE
+		}
+	case 357:
+		{ /* '357' */
+			return KnxDatapointMainType_DPT_COLOUR_RGBW
+		}
+	case 358:
+		{ /* '358' */
+			return KnxDatapointMainType_DPT_RELATIVE_CONTROL_RGBW
+		}
+	case 359:
+		{ /* '359' */
+			return KnxDatapointMainType_DPT_RELATIVE_CONTROL_RGB
+		}
 	case 36:
 		{ /* '36' */
 			return KnxDatapointMainType_DPT_1_BIT
@@ -8552,6 +8640,14 @@ func KnxDatapointTypeByValue(value uint32) (enum KnxDatapointType, ok bool) {
 		return KnxDatapointType_DPT_TempRoomSetpSetF16_4, true
 	case 355:
 		return KnxDatapointType_DPT_TempRoomSetpSetShiftF16_4, true
+	case 356:
+		return KnxDatapointType_DPT_Value_ReactivePower, true
+	case 357:
+		return KnxDatapointType_DPT_Colour_HSVW, true
+	case 358:
+		return KnxDatapointType_DPT_Relative_Control_HSVW, true
+	case 359:
+		return KnxDatapointType_DPT_Relative_Control_HSV, true
 	case 36:
 		return KnxDatapointType_DPT_Start, true
 	case 37:
@@ -9270,6 +9366,14 @@ func KnxDatapointTypeByName(value string) (enum KnxDatapointType, ok bool) {
 		return KnxDatapointType_DPT_TempRoomSetpSetF16_4, true
 	case "DPT_TempRoomSetpSetShiftF16_4":
 		return KnxDatapointType_DPT_TempRoomSetpSetShiftF16_4, true
+	case "DPT_Value_ReactivePower":
+		return KnxDatapointType_DPT_Value_ReactivePower, true
+	case "DPT_Colour_HSVW":
+		return KnxDatapointType_DPT_Colour_HSVW, true
+	case "DPT_Relative_Control_HSVW":
+		return KnxDatapointType_DPT_Relative_Control_HSVW, true
+	case "DPT_Relative_Control_HSV":
+		return KnxDatapointType_DPT_Relative_Control_HSV, true
 	case "DPT_Start":
 		return KnxDatapointType_DPT_Start, true
 	case "DPT_State":
@@ -10069,6 +10173,14 @@ func (e KnxDatapointType) PLC4XEnumName() string {
 		return "DPT_TempRoomSetpSetF16_4"
 	case KnxDatapointType_DPT_TempRoomSetpSetShiftF16_4:
 		return "DPT_TempRoomSetpSetShiftF16_4"
+	case KnxDatapointType_DPT_Value_ReactivePower:
+		return "DPT_Value_ReactivePower"
+	case KnxDatapointType_DPT_Colour_HSVW:
+		return "DPT_Colour_HSVW"
+	case KnxDatapointType_DPT_Relative_Control_HSVW:
+		return "DPT_Relative_Control_HSVW"
+	case KnxDatapointType_DPT_Relative_Control_HSV:
+		return "DPT_Relative_Control_HSV"
 	case KnxDatapointType_DPT_Start:
 		return "DPT_Start"
 	case KnxDatapointType_DPT_State:

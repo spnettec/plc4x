@@ -633,7 +633,7 @@ const (
 	KnxManufacturer_M_HEFEI_CHUANG_YUE_INTELLIGENT_TECHNOLOGY_CO__LTD    KnxManufacturer = 587
 	KnxManufacturer_M_LARFE                                              KnxManufacturer = 588
 	KnxManufacturer_M_DONGGUAN_MUHCCI_ELECTRICAL                         KnxManufacturer = 589
-	KnxManufacturer_M_SDEKE                                              KnxManufacturer = 590
+	KnxManufacturer_M_SIDEKE                                             KnxManufacturer = 590
 	KnxManufacturer_M_ARIGO_SOFTWARE_GMBH                                KnxManufacturer = 591
 	KnxManufacturer_M_FEISHELEC                                          KnxManufacturer = 592
 	KnxManufacturer_M_GORDIC                                             KnxManufacturer = 593
@@ -831,7 +831,7 @@ const (
 	KnxManufacturer_M_QINGDAO_MAISI_INTELLIGENT_TECHNOLOGY_CO__LTD       KnxManufacturer = 785
 	KnxManufacturer_M_CHONGQING_MEXIN_MESSON_DOORS_INDUSTRY_CO___LTD__   KnxManufacturer = 786
 	KnxManufacturer_M_HOLFMANN_CULTURE_ART_CO__LTD                       KnxManufacturer = 787
-	KnxManufacturer_M_GUANGZHOU_BAITE_IOT_TECHNOLOGY_CO___LTD            KnxManufacturer = 788
+	KnxManufacturer_M_GUANGZHOU_BETTER_IOT_TECHNOLOGY_CO___LTD           KnxManufacturer = 788
 	KnxManufacturer_M_OWL_AUTOMATA                                       KnxManufacturer = 789
 	KnxManufacturer_M_AUTOMATED_PTY_LTD                                  KnxManufacturer = 790
 	KnxManufacturer_M_HIKVISION                                          KnxManufacturer = 791
@@ -878,8 +878,29 @@ const (
 	KnxManufacturer_M_SCHWARZ_WORKS_GMBH                                 KnxManufacturer = 832
 	KnxManufacturer_M_LTECH                                              KnxManufacturer = 833
 	KnxManufacturer_M_LE_ETS_AI                                          KnxManufacturer = 834
-	KnxManufacturer_M_ABB___RESERVED                                     KnxManufacturer = 835
-	KnxManufacturer_M_BUSCH_JAEGER_ELEKTRO___RESERVED                    KnxManufacturer = 836
+	KnxManufacturer_M_GUANGZHOU_CANTU_ELECTRONIC_TECHNOLOGY_CO___LTD_    KnxManufacturer = 835
+	KnxManufacturer_M_PELEPHANT_GMBH                                     KnxManufacturer = 836
+	KnxManufacturer_M_ALEXANDROS_GOUNAROPOULOS                           KnxManufacturer = 837
+	KnxManufacturer_M_ENTIA                                              KnxManufacturer = 838
+	KnxManufacturer_M_CONIT_SRL                                          KnxManufacturer = 839
+	KnxManufacturer_M_KASTRO_KABLO_SAN_TIC__A_S_                         KnxManufacturer = 840
+	KnxManufacturer_M_ABB___RESERVED                                     KnxManufacturer = 841
+	KnxManufacturer_M_BUSCH_JAEGER_ELEKTRO___RESERVED                    KnxManufacturer = 842
+	KnxManufacturer_M_4C_GLOBAL_B_V_                                     KnxManufacturer = 843
+	KnxManufacturer_M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD             KnxManufacturer = 844
+	KnxManufacturer_M_VARIBITS_AS                                        KnxManufacturer = 845
+	KnxManufacturer_M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD  KnxManufacturer = 846
+	KnxManufacturer_M_BLACK_HORSE                                        KnxManufacturer = 847
+	KnxManufacturer_M_GREVIORA                                           KnxManufacturer = 848
+	KnxManufacturer_M_INNOVERA_TECHNOLOGIES                              KnxManufacturer = 849
+	KnxManufacturer_M_LAUX_GEBAEUDE_TECHNIK_GMBH                         KnxManufacturer = 850
+	KnxManufacturer_M_WONDER_SMART_HOME                                  KnxManufacturer = 851
+	KnxManufacturer_M_AVTS                                               KnxManufacturer = 852
+	KnxManufacturer_M_CLEVEROOM                                          KnxManufacturer = 853
+	KnxManufacturer_M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_             KnxManufacturer = 854
+	KnxManufacturer_M_INTTECHNO                                          KnxManufacturer = 855
+	KnxManufacturer_M_HANGZHOU_RISUN_CABLE_CO___LTD_                     KnxManufacturer = 856
+	KnxManufacturer_M_THINKNX                                            KnxManufacturer = 857
 )
 
 var KnxManufacturerValues []KnxManufacturer
@@ -1477,7 +1498,7 @@ func init() {
 		KnxManufacturer_M_HEFEI_CHUANG_YUE_INTELLIGENT_TECHNOLOGY_CO__LTD,
 		KnxManufacturer_M_LARFE,
 		KnxManufacturer_M_DONGGUAN_MUHCCI_ELECTRICAL,
-		KnxManufacturer_M_SDEKE,
+		KnxManufacturer_M_SIDEKE,
 		KnxManufacturer_M_ARIGO_SOFTWARE_GMBH,
 		KnxManufacturer_M_FEISHELEC,
 		KnxManufacturer_M_GORDIC,
@@ -1675,7 +1696,7 @@ func init() {
 		KnxManufacturer_M_QINGDAO_MAISI_INTELLIGENT_TECHNOLOGY_CO__LTD,
 		KnxManufacturer_M_CHONGQING_MEXIN_MESSON_DOORS_INDUSTRY_CO___LTD__,
 		KnxManufacturer_M_HOLFMANN_CULTURE_ART_CO__LTD,
-		KnxManufacturer_M_GUANGZHOU_BAITE_IOT_TECHNOLOGY_CO___LTD,
+		KnxManufacturer_M_GUANGZHOU_BETTER_IOT_TECHNOLOGY_CO___LTD,
 		KnxManufacturer_M_OWL_AUTOMATA,
 		KnxManufacturer_M_AUTOMATED_PTY_LTD,
 		KnxManufacturer_M_HIKVISION,
@@ -1722,8 +1743,29 @@ func init() {
 		KnxManufacturer_M_SCHWARZ_WORKS_GMBH,
 		KnxManufacturer_M_LTECH,
 		KnxManufacturer_M_LE_ETS_AI,
+		KnxManufacturer_M_GUANGZHOU_CANTU_ELECTRONIC_TECHNOLOGY_CO___LTD_,
+		KnxManufacturer_M_PELEPHANT_GMBH,
+		KnxManufacturer_M_ALEXANDROS_GOUNAROPOULOS,
+		KnxManufacturer_M_ENTIA,
+		KnxManufacturer_M_CONIT_SRL,
+		KnxManufacturer_M_KASTRO_KABLO_SAN_TIC__A_S_,
 		KnxManufacturer_M_ABB___RESERVED,
 		KnxManufacturer_M_BUSCH_JAEGER_ELEKTRO___RESERVED,
+		KnxManufacturer_M_4C_GLOBAL_B_V_,
+		KnxManufacturer_M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD,
+		KnxManufacturer_M_VARIBITS_AS,
+		KnxManufacturer_M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD,
+		KnxManufacturer_M_BLACK_HORSE,
+		KnxManufacturer_M_GREVIORA,
+		KnxManufacturer_M_INNOVERA_TECHNOLOGIES,
+		KnxManufacturer_M_LAUX_GEBAEUDE_TECHNIK_GMBH,
+		KnxManufacturer_M_WONDER_SMART_HOME,
+		KnxManufacturer_M_AVTS,
+		KnxManufacturer_M_CLEVEROOM,
+		KnxManufacturer_M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_,
+		KnxManufacturer_M_INTTECHNO,
+		KnxManufacturer_M_HANGZHOU_RISUN_CABLE_CO___LTD_,
+		KnxManufacturer_M_THINKNX,
 	}
 }
 
@@ -5003,19 +5045,103 @@ func (e KnxManufacturer) Number() uint16 {
 		}
 	case 835:
 		{ /* '835' */
-			return 43954
+			return 897
 		}
 	case 836:
 		{ /* '836' */
-			return 43959
+			return 898
+		}
+	case 837:
+		{ /* '837' */
+			return 899
+		}
+	case 838:
+		{ /* '838' */
+			return 900
+		}
+	case 839:
+		{ /* '839' */
+			return 901
 		}
 	case 84:
 		{ /* '84' */
 			return 123
 		}
+	case 840:
+		{ /* '840' */
+			return 902
+		}
+	case 841:
+		{ /* '841' */
+			return 43954
+		}
+	case 842:
+		{ /* '842' */
+			return 43959
+		}
+	case 843:
+		{ /* '843' */
+			return 903
+		}
+	case 844:
+		{ /* '844' */
+			return 904
+		}
+	case 845:
+		{ /* '845' */
+			return 905
+		}
+	case 846:
+		{ /* '846' */
+			return 906
+		}
+	case 847:
+		{ /* '847' */
+			return 907
+		}
+	case 848:
+		{ /* '848' */
+			return 908
+		}
+	case 849:
+		{ /* '849' */
+			return 909
+		}
 	case 85:
 		{ /* '85' */
 			return 124
+		}
+	case 850:
+		{ /* '850' */
+			return 910
+		}
+	case 851:
+		{ /* '851' */
+			return 911
+		}
+	case 852:
+		{ /* '852' */
+			return 912
+		}
+	case 853:
+		{ /* '853' */
+			return 913
+		}
+	case 854:
+		{ /* '854' */
+			return 914
+		}
+	case 855:
+		{ /* '855' */
+			return 915
+		}
+	case 856:
+		{ /* '856' */
+			return 916
+		}
+	case 857:
+		{ /* '857' */
+			return 917
 		}
 	case 86:
 		{ /* '86' */
@@ -7281,7 +7407,7 @@ func (e KnxManufacturer) Name() string {
 		}
 	case 590:
 		{ /* '590' */
-			return "Sdeke"
+			return "Sideke"
 		}
 	case 591:
 		{ /* '591' */
@@ -7593,7 +7719,7 @@ func (e KnxManufacturer) Name() string {
 		}
 	case 660:
 		{ /* '660' */
-			return "3R"
+			return "AVAX"
 		}
 	case 661:
 		{ /* '661' */
@@ -8125,7 +8251,7 @@ func (e KnxManufacturer) Name() string {
 		}
 	case 780:
 		{ /* '780' */
-			return "Nanjing Kleven Electronic Technology Co., Ltd"
+			return "Nanjing Huifeng Intelligent Control Technology"
 		}
 	case 781:
 		{ /* '781' */
@@ -8157,7 +8283,7 @@ func (e KnxManufacturer) Name() string {
 		}
 	case 788:
 		{ /* '788' */
-			return "Guangzhou Baite IoT Technology Co., Ltd"
+			return "Guangzhou Better IoT Technology Co., Ltd"
 		}
 	case 789:
 		{ /* '789' */
@@ -8261,7 +8387,7 @@ func (e KnxManufacturer) Name() string {
 		}
 	case 810:
 		{ /* '810' */
-			return "Nanjing puietel I.O.T Technology Co., Ltd"
+			return "PUIETEL"
 		}
 	case 811:
 		{ /* '811' */
@@ -8369,19 +8495,103 @@ func (e KnxManufacturer) Name() string {
 		}
 	case 835:
 		{ /* '835' */
-			return "ABB - reserved"
+			return "Guangzhou Cantu Electronic Technology Co., Ltd."
 		}
 	case 836:
 		{ /* '836' */
-			return "Busch-Jaeger Elektro - reserved"
+			return "Pelephant GmbH"
+		}
+	case 837:
+		{ /* '837' */
+			return "Alexandros Gounaropoulos"
+		}
+	case 838:
+		{ /* '838' */
+			return "ENTIA"
+		}
+	case 839:
+		{ /* '839' */
+			return "Conit Srl"
 		}
 	case 84:
 		{ /* '84' */
 			return "Innoteam"
 		}
+	case 840:
+		{ /* '840' */
+			return "Kastro Kablo San.Tic. A.S."
+		}
+	case 841:
+		{ /* '841' */
+			return "ABB - reserved"
+		}
+	case 842:
+		{ /* '842' */
+			return "Busch-Jaeger Elektro - reserved"
+		}
+	case 843:
+		{ /* '843' */
+			return "4c Global B.V."
+		}
+	case 844:
+		{ /* '844' */
+			return "Zhuhai Shengchang Electronics Co., Ltd"
+		}
+	case 845:
+		{ /* '845' */
+			return "Varibits AS"
+		}
+	case 846:
+		{ /* '846' */
+			return "Ningbo shi yinzhou Sixin Import & Export Co.Ltd"
+		}
+	case 847:
+		{ /* '847' */
+			return "BLACK HORSE"
+		}
+	case 848:
+		{ /* '848' */
+			return "GREVIORA"
+		}
+	case 849:
+		{ /* '849' */
+			return "Innovera Technologies"
+		}
 	case 85:
 		{ /* '85' */
 			return "ise GmbH"
+		}
+	case 850:
+		{ /* '850' */
+			return "Laux-Gebäude-Technik GmbH"
+		}
+	case 851:
+		{ /* '851' */
+			return "Wonder Smart Home"
+		}
+	case 852:
+		{ /* '852' */
+			return "AVTS"
+		}
+	case 853:
+		{ /* '853' */
+			return "Cleveroom"
+		}
+	case 854:
+		{ /* '854' */
+			return "Guangzhou MCOHome Technology CO., Ltd."
+		}
+	case 855:
+		{ /* '855' */
+			return "INTTECHNO"
+		}
+	case 856:
+		{ /* '856' */
+			return "Hangzhou Risun Cable Co., Ltd."
+		}
+	case 857:
+		{ /* '857' */
+			return "Thinknx"
 		}
 	case 86:
 		{ /* '86' */
@@ -8413,7 +8623,7 @@ func (e KnxManufacturer) Name() string {
 		}
 	case 92:
 		{ /* '92' */
-			return "MDT technologies"
+			return "MDT technologies GmbH"
 		}
 	case 93:
 		{ /* '93' */
@@ -9553,7 +9763,7 @@ func KnxManufacturerByValue(value uint16) (enum KnxManufacturer, ok bool) {
 	case 59:
 		return KnxManufacturer_M_DAETWYLER, true
 	case 590:
-		return KnxManufacturer_M_SDEKE, true
+		return KnxManufacturer_M_SIDEKE, true
 	case 591:
 		return KnxManufacturer_M_ARIGO_SOFTWARE_GMBH, true
 	case 592:
@@ -9991,7 +10201,7 @@ func KnxManufacturerByValue(value uint16) (enum KnxManufacturer, ok bool) {
 	case 787:
 		return KnxManufacturer_M_HOLFMANN_CULTURE_ART_CO__LTD, true
 	case 788:
-		return KnxManufacturer_M_GUANGZHOU_BAITE_IOT_TECHNOLOGY_CO___LTD, true
+		return KnxManufacturer_M_GUANGZHOU_BETTER_IOT_TECHNOLOGY_CO___LTD, true
 	case 789:
 		return KnxManufacturer_M_OWL_AUTOMATA, true
 	case 79:
@@ -10097,13 +10307,55 @@ func KnxManufacturerByValue(value uint16) (enum KnxManufacturer, ok bool) {
 	case 834:
 		return KnxManufacturer_M_LE_ETS_AI, true
 	case 835:
-		return KnxManufacturer_M_ABB___RESERVED, true
+		return KnxManufacturer_M_GUANGZHOU_CANTU_ELECTRONIC_TECHNOLOGY_CO___LTD_, true
 	case 836:
-		return KnxManufacturer_M_BUSCH_JAEGER_ELEKTRO___RESERVED, true
+		return KnxManufacturer_M_PELEPHANT_GMBH, true
+	case 837:
+		return KnxManufacturer_M_ALEXANDROS_GOUNAROPOULOS, true
+	case 838:
+		return KnxManufacturer_M_ENTIA, true
+	case 839:
+		return KnxManufacturer_M_CONIT_SRL, true
 	case 84:
 		return KnxManufacturer_M_INNOTEAM, true
+	case 840:
+		return KnxManufacturer_M_KASTRO_KABLO_SAN_TIC__A_S_, true
+	case 841:
+		return KnxManufacturer_M_ABB___RESERVED, true
+	case 842:
+		return KnxManufacturer_M_BUSCH_JAEGER_ELEKTRO___RESERVED, true
+	case 843:
+		return KnxManufacturer_M_4C_GLOBAL_B_V_, true
+	case 844:
+		return KnxManufacturer_M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD, true
+	case 845:
+		return KnxManufacturer_M_VARIBITS_AS, true
+	case 846:
+		return KnxManufacturer_M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD, true
+	case 847:
+		return KnxManufacturer_M_BLACK_HORSE, true
+	case 848:
+		return KnxManufacturer_M_GREVIORA, true
+	case 849:
+		return KnxManufacturer_M_INNOVERA_TECHNOLOGIES, true
 	case 85:
 		return KnxManufacturer_M_ISE_GMBH, true
+	case 850:
+		return KnxManufacturer_M_LAUX_GEBAEUDE_TECHNIK_GMBH, true
+	case 851:
+		return KnxManufacturer_M_WONDER_SMART_HOME, true
+	case 852:
+		return KnxManufacturer_M_AVTS, true
+	case 853:
+		return KnxManufacturer_M_CLEVEROOM, true
+	case 854:
+		return KnxManufacturer_M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_, true
+	case 855:
+		return KnxManufacturer_M_INTTECHNO, true
+	case 856:
+		return KnxManufacturer_M_HANGZHOU_RISUN_CABLE_CO___LTD_, true
+	case 857:
+		return KnxManufacturer_M_THINKNX, true
 	case 86:
 		return KnxManufacturer_M_TEAM_FOR_TRONICS, true
 	case 87:
@@ -11232,8 +11484,8 @@ func KnxManufacturerByName(value string) (enum KnxManufacturer, ok bool) {
 		return KnxManufacturer_M_DONGGUAN_MUHCCI_ELECTRICAL, true
 	case "M_DAETWYLER":
 		return KnxManufacturer_M_DAETWYLER, true
-	case "M_SDEKE":
-		return KnxManufacturer_M_SDEKE, true
+	case "M_SIDEKE":
+		return KnxManufacturer_M_SIDEKE, true
 	case "M_ARIGO_SOFTWARE_GMBH":
 		return KnxManufacturer_M_ARIGO_SOFTWARE_GMBH, true
 	case "M_FEISHELEC":
@@ -11670,8 +11922,8 @@ func KnxManufacturerByName(value string) (enum KnxManufacturer, ok bool) {
 		return KnxManufacturer_M_CHONGQING_MEXIN_MESSON_DOORS_INDUSTRY_CO___LTD__, true
 	case "M_HOLFMANN_CULTURE_ART_CO__LTD":
 		return KnxManufacturer_M_HOLFMANN_CULTURE_ART_CO__LTD, true
-	case "M_GUANGZHOU_BAITE_IOT_TECHNOLOGY_CO___LTD":
-		return KnxManufacturer_M_GUANGZHOU_BAITE_IOT_TECHNOLOGY_CO___LTD, true
+	case "M_GUANGZHOU_BETTER_IOT_TECHNOLOGY_CO___LTD":
+		return KnxManufacturer_M_GUANGZHOU_BETTER_IOT_TECHNOLOGY_CO___LTD, true
 	case "M_OWL_AUTOMATA":
 		return KnxManufacturer_M_OWL_AUTOMATA, true
 	case "M_ARCUS_EDS":
@@ -11776,14 +12028,56 @@ func KnxManufacturerByName(value string) (enum KnxManufacturer, ok bool) {
 		return KnxManufacturer_M_LTECH, true
 	case "M_LE_ETS_AI":
 		return KnxManufacturer_M_LE_ETS_AI, true
+	case "M_GUANGZHOU_CANTU_ELECTRONIC_TECHNOLOGY_CO___LTD_":
+		return KnxManufacturer_M_GUANGZHOU_CANTU_ELECTRONIC_TECHNOLOGY_CO___LTD_, true
+	case "M_PELEPHANT_GMBH":
+		return KnxManufacturer_M_PELEPHANT_GMBH, true
+	case "M_ALEXANDROS_GOUNAROPOULOS":
+		return KnxManufacturer_M_ALEXANDROS_GOUNAROPOULOS, true
+	case "M_ENTIA":
+		return KnxManufacturer_M_ENTIA, true
+	case "M_CONIT_SRL":
+		return KnxManufacturer_M_CONIT_SRL, true
+	case "M_INNOTEAM":
+		return KnxManufacturer_M_INNOTEAM, true
+	case "M_KASTRO_KABLO_SAN_TIC__A_S_":
+		return KnxManufacturer_M_KASTRO_KABLO_SAN_TIC__A_S_, true
 	case "M_ABB___RESERVED":
 		return KnxManufacturer_M_ABB___RESERVED, true
 	case "M_BUSCH_JAEGER_ELEKTRO___RESERVED":
 		return KnxManufacturer_M_BUSCH_JAEGER_ELEKTRO___RESERVED, true
-	case "M_INNOTEAM":
-		return KnxManufacturer_M_INNOTEAM, true
+	case "M_4C_GLOBAL_B_V_":
+		return KnxManufacturer_M_4C_GLOBAL_B_V_, true
+	case "M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD":
+		return KnxManufacturer_M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD, true
+	case "M_VARIBITS_AS":
+		return KnxManufacturer_M_VARIBITS_AS, true
+	case "M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD":
+		return KnxManufacturer_M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD, true
+	case "M_BLACK_HORSE":
+		return KnxManufacturer_M_BLACK_HORSE, true
+	case "M_GREVIORA":
+		return KnxManufacturer_M_GREVIORA, true
+	case "M_INNOVERA_TECHNOLOGIES":
+		return KnxManufacturer_M_INNOVERA_TECHNOLOGIES, true
 	case "M_ISE_GMBH":
 		return KnxManufacturer_M_ISE_GMBH, true
+	case "M_LAUX_GEBAEUDE_TECHNIK_GMBH":
+		return KnxManufacturer_M_LAUX_GEBAEUDE_TECHNIK_GMBH, true
+	case "M_WONDER_SMART_HOME":
+		return KnxManufacturer_M_WONDER_SMART_HOME, true
+	case "M_AVTS":
+		return KnxManufacturer_M_AVTS, true
+	case "M_CLEVEROOM":
+		return KnxManufacturer_M_CLEVEROOM, true
+	case "M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_":
+		return KnxManufacturer_M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_, true
+	case "M_INTTECHNO":
+		return KnxManufacturer_M_INTTECHNO, true
+	case "M_HANGZHOU_RISUN_CABLE_CO___LTD_":
+		return KnxManufacturer_M_HANGZHOU_RISUN_CABLE_CO___LTD_, true
+	case "M_THINKNX":
+		return KnxManufacturer_M_THINKNX, true
 	case "M_TEAM_FOR_TRONICS":
 		return KnxManufacturer_M_TEAM_FOR_TRONICS, true
 	case "M_CARRIER_SAS":
@@ -12984,8 +13278,8 @@ func (e KnxManufacturer) PLC4XEnumName() string {
 		return "M_DONGGUAN_MUHCCI_ELECTRICAL"
 	case KnxManufacturer_M_DAETWYLER:
 		return "M_DAETWYLER"
-	case KnxManufacturer_M_SDEKE:
-		return "M_SDEKE"
+	case KnxManufacturer_M_SIDEKE:
+		return "M_SIDEKE"
 	case KnxManufacturer_M_ARIGO_SOFTWARE_GMBH:
 		return "M_ARIGO_SOFTWARE_GMBH"
 	case KnxManufacturer_M_FEISHELEC:
@@ -13422,8 +13716,8 @@ func (e KnxManufacturer) PLC4XEnumName() string {
 		return "M_CHONGQING_MEXIN_MESSON_DOORS_INDUSTRY_CO___LTD__"
 	case KnxManufacturer_M_HOLFMANN_CULTURE_ART_CO__LTD:
 		return "M_HOLFMANN_CULTURE_ART_CO__LTD"
-	case KnxManufacturer_M_GUANGZHOU_BAITE_IOT_TECHNOLOGY_CO___LTD:
-		return "M_GUANGZHOU_BAITE_IOT_TECHNOLOGY_CO___LTD"
+	case KnxManufacturer_M_GUANGZHOU_BETTER_IOT_TECHNOLOGY_CO___LTD:
+		return "M_GUANGZHOU_BETTER_IOT_TECHNOLOGY_CO___LTD"
 	case KnxManufacturer_M_OWL_AUTOMATA:
 		return "M_OWL_AUTOMATA"
 	case KnxManufacturer_M_ARCUS_EDS:
@@ -13528,14 +13822,56 @@ func (e KnxManufacturer) PLC4XEnumName() string {
 		return "M_LTECH"
 	case KnxManufacturer_M_LE_ETS_AI:
 		return "M_LE_ETS_AI"
+	case KnxManufacturer_M_GUANGZHOU_CANTU_ELECTRONIC_TECHNOLOGY_CO___LTD_:
+		return "M_GUANGZHOU_CANTU_ELECTRONIC_TECHNOLOGY_CO___LTD_"
+	case KnxManufacturer_M_PELEPHANT_GMBH:
+		return "M_PELEPHANT_GMBH"
+	case KnxManufacturer_M_ALEXANDROS_GOUNAROPOULOS:
+		return "M_ALEXANDROS_GOUNAROPOULOS"
+	case KnxManufacturer_M_ENTIA:
+		return "M_ENTIA"
+	case KnxManufacturer_M_CONIT_SRL:
+		return "M_CONIT_SRL"
+	case KnxManufacturer_M_INNOTEAM:
+		return "M_INNOTEAM"
+	case KnxManufacturer_M_KASTRO_KABLO_SAN_TIC__A_S_:
+		return "M_KASTRO_KABLO_SAN_TIC__A_S_"
 	case KnxManufacturer_M_ABB___RESERVED:
 		return "M_ABB___RESERVED"
 	case KnxManufacturer_M_BUSCH_JAEGER_ELEKTRO___RESERVED:
 		return "M_BUSCH_JAEGER_ELEKTRO___RESERVED"
-	case KnxManufacturer_M_INNOTEAM:
-		return "M_INNOTEAM"
+	case KnxManufacturer_M_4C_GLOBAL_B_V_:
+		return "M_4C_GLOBAL_B_V_"
+	case KnxManufacturer_M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD:
+		return "M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD"
+	case KnxManufacturer_M_VARIBITS_AS:
+		return "M_VARIBITS_AS"
+	case KnxManufacturer_M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD:
+		return "M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD"
+	case KnxManufacturer_M_BLACK_HORSE:
+		return "M_BLACK_HORSE"
+	case KnxManufacturer_M_GREVIORA:
+		return "M_GREVIORA"
+	case KnxManufacturer_M_INNOVERA_TECHNOLOGIES:
+		return "M_INNOVERA_TECHNOLOGIES"
 	case KnxManufacturer_M_ISE_GMBH:
 		return "M_ISE_GMBH"
+	case KnxManufacturer_M_LAUX_GEBAEUDE_TECHNIK_GMBH:
+		return "M_LAUX_GEBAEUDE_TECHNIK_GMBH"
+	case KnxManufacturer_M_WONDER_SMART_HOME:
+		return "M_WONDER_SMART_HOME"
+	case KnxManufacturer_M_AVTS:
+		return "M_AVTS"
+	case KnxManufacturer_M_CLEVEROOM:
+		return "M_CLEVEROOM"
+	case KnxManufacturer_M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_:
+		return "M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_"
+	case KnxManufacturer_M_INTTECHNO:
+		return "M_INTTECHNO"
+	case KnxManufacturer_M_HANGZHOU_RISUN_CABLE_CO___LTD_:
+		return "M_HANGZHOU_RISUN_CABLE_CO___LTD_"
+	case KnxManufacturer_M_THINKNX:
+		return "M_THINKNX"
 	case KnxManufacturer_M_TEAM_FOR_TRONICS:
 		return "M_TEAM_FOR_TRONICS"
 	case KnxManufacturer_M_CARRIER_SAS:

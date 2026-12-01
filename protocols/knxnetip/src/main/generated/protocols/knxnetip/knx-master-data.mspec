@@ -230,7 +230,7 @@
     ['137' DPT_ReactiveEnergy_kVARh ['DPST-13-15', '15', 'DPT_4_BYTE_SIGNED_VALUE', '"reactive energy (kVARh)"', 'DINT']]
     ['138' DPT_ActiveEnergy_MWh ['DPST-13-16', '16', 'DPT_4_BYTE_SIGNED_VALUE', '"active energy (MWh)"', 'DINT']]
     ['139' DPT_LongDeltaTimeSec ['DPST-13-100', '100', 'DPT_4_BYTE_SIGNED_VALUE', '"time lag (s)"', 'DINT']]
-    ['140' DPT_DeltaVolumeLiquid_Litre  ['DPST-13-1200', '1200', 'DPT_4_BYTE_SIGNED_VALUE', '"delta volume liquid (l)"', 'DINT']]
+    ['140' DPT_DeltaVolumeLiquid_Litre ['DPST-13-1200', '1200', 'DPT_4_BYTE_SIGNED_VALUE', '"delta volume liquid (l)"', 'DINT']]
     ['141' DPT_DeltaVolume_m_3 ['DPST-13-1201', '1201', 'DPT_4_BYTE_SIGNED_VALUE', '"delta volume (m³)"', 'DINT']]
     ['142' DPT_Value_Acceleration ['DPST-14-0', '0', 'DPT_4_BYTE_FLOAT_VALUE', '"acceleration (m/s²)"', 'REAL']]
     ['143' DPT_Value_Acceleration_Angular ['DPST-14-1', '1', 'DPT_4_BYTE_FLOAT_VALUE', '"angular acceleration (rad/s²)"', 'REAL']]
@@ -446,6 +446,10 @@
     ['353' DPT_GeographicalLocation ['DPST-255-1', '1', 'DPT_F32F32', '"geographical location (longitude and latitude) expressed in degrees"', 'Struct']]
     ['354' DPT_TempRoomSetpSetF16_4 ['DPST-275-100', '100', 'DPT_F16F16F16F16', '"Temperature setpoint setting for 4 HVAC Modes"', 'Struct']]
     ['355' DPT_TempRoomSetpSetShiftF16_4 ['DPST-275-101', '101', 'DPT_F16F16F16F16', '"Temperature setpoint shift setting for 4 HVAC Modes"', 'Struct']]
+    ['356' DPT_Value_ReactivePower ['DPST-14-81', '81', 'DPT_4_BYTE_FLOAT_VALUE', '"reactive power (VAr)"', 'REAL']]
+    ['357' DPT_Colour_HSVW ['DPST-251-601', '601', 'DPT_COLOUR_RGBW', '"Colour HSVW"', 'Struct']]
+    ['358' DPT_Relative_Control_HSVW ['DPST-252-601', '601', 'DPT_RELATIVE_CONTROL_RGBW', '"HSVW relative control"', 'Struct']]
+    ['359' DPT_Relative_Control_HSV ['DPST-254-601', '601', 'DPT_RELATIVE_CONTROL_RGB', '"Relative Control HSV"', 'Struct']]
     
 ]
 
@@ -845,7 +849,7 @@
     ['89' M_ESYLUX ['128', '"ESYLUX"']]
     ['90' M_BASALTE ['129', '"BASALTE"']]
     ['91' M_VESTAMATIC ['130', '"Vestamatic"']]
-    ['92' M_MDT_TECHNOLOGIES ['131', '"MDT technologies"']]
+    ['92' M_MDT_TECHNOLOGIES ['131', '"MDT technologies GmbH"']]
     ['93' M_WARENDORFER_KUECHEN_GMBH ['132', '"Warendorfer Küchen GmbH"']]
     ['94' M_GVS ['133', '"GVS"']]
     ['95' M_SITEK ['134', '"Sitek"']]
@@ -1413,7 +1417,7 @@
     ['657' M_MODULYTE ['715', '"ModuLyte"']]
     ['658' M_CONSOLINNO_ENERGY_GMBH ['716', '"Consolinno Energy GmbH"']]
     ['659' M_SCHIDERON_ELECTRIC_ASIA_LIMITED ['717', '"SCHIDERON ELECTRIC (ASIA) LIMITED"']]
-    ['660' M_3R ['718', '"3R"']]
+    ['660' M_3R ['718', '"AVAX"']]
     ['661' M_ARKLYFE ['719', '"Arklyfe"']]
     ['662' M_FOSHAN_HAYDN_TECHNOLOGY_LIGHTING_CO__LTD_ ['720', '"Foshan Haydn Technology Lighting Co.,Ltd."']]
     ['663' M_KNXES_COMPANY_LIMITED ['721', '"KNXES COMPANY LIMITED"']]
@@ -1533,7 +1537,7 @@
     ['777' M_CASAMBI_TECHNOLOGIES_OY ['838', '"Casambi Technologies Oy"']]
     ['778' M_BELCAB_UK_LTD ['839', '"BELCAB UK LTD"']]
     ['779' M_CHANNEL_SMART_BUILDINGS ['840', '"Channel Smart Buildings"']]
-    ['780' M_NANJING_KLEVEN_ELECTRONIC_TECHNOLOGY_CO___LTD ['841', '"Nanjing Kleven Electronic Technology Co., Ltd"']]
+    ['780' M_NANJING_KLEVEN_ELECTRONIC_TECHNOLOGY_CO___LTD ['841', '"Nanjing Huifeng Intelligent Control Technology"']]
     ['781' M_ZHEJIANG_CHATNOW_NEW_MATERIAL_TECHNOLOGY_CO___LTD ['842', '"Zhejiang Chatnow New Material Technology Co., Ltd"']]
     ['782' M_OCCHIO_GMBH ['843', '"Occhio GmbH"']]
     ['783' M_INSTELL ['844', '"Instell"']]
@@ -1563,7 +1567,7 @@
     ['807' M_HOM_CONTROLS ['868', '"Hom Controls"']]
     ['808' M_SHENZHEN_GOLDEN_SECURITY_TECHNOLOGY_CO__LTD ['869', '"Shenzhen Golden Security Technology Co.,Ltd"']]
     ['809' M_KEMCOM_GMBH ['870', '"KemCom GmbH"']]
-    ['810' M_NANJING_PUIETEL_I_O_T_TECHNOLOGY_CO___LTD ['871', '"Nanjing puietel I.O.T Technology Co., Ltd"']]
+    ['810' M_NANJING_PUIETEL_I_O_T_TECHNOLOGY_CO___LTD ['871', '"PUIETEL"']]
     ['811' M_DOMUSFLOW ['872', '"DomusFlow"']]
     ['812' M_BEIJING_YANGRUI_TECHNOLOGY_CO__LTD_ ['873', '"Beijing Yangrui Technology Co.,Ltd."']]
     ['813' M_SMARTOMATIC_GMBH ['874', '"Smartomatic GmbH"']]
@@ -1596,6 +1600,21 @@
     ['840' M_KASTRO_KABLO_SAN_TIC__A_S_ ['902', '"Kastro Kablo San.Tic. A.S."']]
     ['841' M_ABB___RESERVED ['43954', '"ABB - reserved"']]
     ['842' M_BUSCH_JAEGER_ELEKTRO___RESERVED ['43959', '"Busch-Jaeger Elektro - reserved"']]
+    ['843' M_4C_GLOBAL_B_V_ ['903', '"4c Global B.V."']]
+    ['844' M_ZHUHAI_SHENGCHANG_ELECTRONICS_CO___LTD ['904', '"Zhuhai Shengchang Electronics Co., Ltd"']]
+    ['845' M_VARIBITS_AS ['905', '"Varibits AS"']]
+    ['846' M_NINGBO_SHI_YINZHOU_SIXIN_IMPORT_AND_EXPORT_CO_LTD ['906', '"Ningbo shi yinzhou Sixin Import & Export Co.Ltd"']]
+    ['847' M_BLACK_HORSE ['907', '"BLACK HORSE"']]
+    ['848' M_GREVIORA ['908', '"GREVIORA"']]
+    ['849' M_INNOVERA_TECHNOLOGIES ['909', '"Innovera Technologies"']]
+    ['850' M_LAUX_GEBAEUDE_TECHNIK_GMBH ['910', '"Laux-Gebäude-Technik GmbH"']]
+    ['851' M_WONDER_SMART_HOME ['911', '"Wonder Smart Home"']]
+    ['852' M_AVTS ['912', '"AVTS"']]
+    ['853' M_CLEVEROOM ['913', '"Cleveroom"']]
+    ['854' M_GUANGZHOU_MCOHOME_TECHNOLOGY_CO___LTD_ ['914', '"Guangzhou MCOHome Technology CO., Ltd."']]
+    ['855' M_INTTECHNO ['915', '"INTTECHNO"']]
+    ['856' M_HANGZHOU_RISUN_CABLE_CO___LTD_ ['916', '"Hangzhou Risun Cable Co., Ltd."']]
+    ['857' M_THINKNX ['917', '"Thinknx"']]
     
 ]
 
@@ -2579,7 +2598,7 @@
             
         ]
     
-        ['DPT_DeltaVolumeLiquid_Litre ' DINT
+        ['DPT_DeltaVolumeLiquid_Litre' DINT
             [reserved uint 8 '0x00']
                     
             [simple   int 32 value]
@@ -4931,6 +4950,106 @@
                     [simple float 16 roomTemperatureSetpointShiftEconomy floatEncoding='"KNXFloat"']
                 
                     [simple float 16 roomTemperatureSetpointShiftBuildingProtection floatEncoding='"KNXFloat"']
+                
+        ]
+    
+        ['DPT_Value_ReactivePower' REAL
+            [reserved uint 8 '0x00']
+                
+            [simple   float 32 value]
+                    
+        ]
+    
+        ['DPT_Colour_HSVW' Struct
+           // Field Size 48
+           [reserved uint 8 '0x00']
+
+                    
+                    [simple uint 8 h]
+                
+                    [simple uint 8 s]
+                
+                    [simple uint 8 v]
+                
+                    [simple uint 8 w]
+                
+                    [reserved uint 8 '0x00']
+                
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit mh]
+                
+                    [simple bit ms]
+                
+                    [simple bit mv]
+                
+                    [simple bit mw]
+                
+        ]
+    
+        ['DPT_Relative_Control_HSVW' Struct
+           // Field Size 40
+           [reserved uint 8 '0x00']
+
+                    
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit cr]
+                
+                    [simple uint 3 stepCodeColourRed]
+                
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit cg]
+                
+                    [simple uint 3 stepCodeColourGreen]
+                
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit cb]
+                
+                    [simple uint 3 stepCodeColourBlue]
+                
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit cw]
+                
+                    [simple uint 3 stepCodeColourWhite]
+                
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit maskch]
+                
+                    [simple bit maskcs]
+                
+                    [simple bit maskcv]
+                
+                    [simple bit maskcw]
+                
+        ]
+    
+        ['DPT_Relative_Control_HSV' Struct
+           // Field Size 24
+           [reserved uint 8 '0x00']
+
+                    
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit ch]
+                
+                    [simple uint 3 stepCodeColourHue]
+                
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit cs]
+                
+                    [simple uint 3 stepCodeColourSaturation]
+                
+                    [reserved uint 4 '0x00']
+                
+                    [simple bit cv]
+                
+                    [simple uint 3 stepCodeColourBrightness]
                 
         ]
     

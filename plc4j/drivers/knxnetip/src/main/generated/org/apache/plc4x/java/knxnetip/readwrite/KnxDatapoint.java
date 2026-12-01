@@ -6022,6 +6022,182 @@ public class KnxDatapoint {
         _map.put("roomTemperatureSetpointShiftEconomy", new PlcREAL(roomTemperatureSetpointShiftEconomy));
         _map.put("roomTemperatureSetpointShiftBuildingProtection", new PlcREAL(roomTemperatureSetpointShiftBuildingProtection));
         return new PlcStruct(_map);
+      } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Value_ReactivePower)) {
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+        // REAL
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (short) 0x00, WithOption.WithName("KnxDatapoint.reserved0"));
+
+        // Simple Field: value
+        float value = FieldReaderFactory.readSimpleField(DataReaderFactory.readFloat(readBuffer, 32), WithOption.WithName("value"));
+
+        return new PlcREAL(value);
+      } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Colour_HSVW)) {
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+        // Struct
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (short) 0x00, WithOption.WithName("KnxDatapoint.reserved0"));
+
+        // Simple Field: h
+        short h = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("h"));
+
+        // Simple Field: s
+        short s = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("s"));
+
+        // Simple Field: v
+        short v = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("v"));
+
+        // Simple Field: w
+        short w = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("w"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (short) 0x00, WithOption.WithName("KnxDatapoint.reserved5"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved6"));
+
+        // Simple Field: mh
+        boolean mh = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("mh"));
+
+        // Simple Field: ms
+        boolean ms = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("ms"));
+
+        // Simple Field: mv
+        boolean mv = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("mv"));
+
+        // Simple Field: mw
+        boolean mw = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("mw"));
+
+        Map<String, PlcValue> _map = new HashMap<>();
+        _map.put("h", new PlcUSINT(h));
+        _map.put("s", new PlcUSINT(s));
+        _map.put("v", new PlcUSINT(v));
+        _map.put("w", new PlcUSINT(w));
+        _map.put("mh", new PlcBOOL(mh));
+        _map.put("ms", new PlcBOOL(ms));
+        _map.put("mv", new PlcBOOL(mv));
+        _map.put("mw", new PlcBOOL(mw));
+        return new PlcStruct(_map);
+      } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Relative_Control_HSVW)) {
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+        // Struct
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (short) 0x00, WithOption.WithName("KnxDatapoint.reserved0"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved1"));
+
+        // Simple Field: cr
+        boolean cr = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("cr"));
+
+        // Simple Field: stepCodeColourRed
+        byte stepCodeColourRed = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 3), WithOption.WithName("stepCodeColourRed"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved4"));
+
+        // Simple Field: cg
+        boolean cg = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("cg"));
+
+        // Simple Field: stepCodeColourGreen
+        byte stepCodeColourGreen = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 3), WithOption.WithName("stepCodeColourGreen"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved7"));
+
+        // Simple Field: cb
+        boolean cb = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("cb"));
+
+        // Simple Field: stepCodeColourBlue
+        byte stepCodeColourBlue = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 3), WithOption.WithName("stepCodeColourBlue"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved10"));
+
+        // Simple Field: cw
+        boolean cw = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("cw"));
+
+        // Simple Field: stepCodeColourWhite
+        byte stepCodeColourWhite = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 3), WithOption.WithName("stepCodeColourWhite"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved13"));
+
+        // Simple Field: maskch
+        boolean maskch = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("maskch"));
+
+        // Simple Field: maskcs
+        boolean maskcs = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("maskcs"));
+
+        // Simple Field: maskcv
+        boolean maskcv = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("maskcv"));
+
+        // Simple Field: maskcw
+        boolean maskcw = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("maskcw"));
+
+        Map<String, PlcValue> _map = new HashMap<>();
+        _map.put("cr", new PlcBOOL(cr));
+        _map.put("stepCodeColourRed", new PlcUSINT(stepCodeColourRed));
+        _map.put("cg", new PlcBOOL(cg));
+        _map.put("stepCodeColourGreen", new PlcUSINT(stepCodeColourGreen));
+        _map.put("cb", new PlcBOOL(cb));
+        _map.put("stepCodeColourBlue", new PlcUSINT(stepCodeColourBlue));
+        _map.put("cw", new PlcBOOL(cw));
+        _map.put("stepCodeColourWhite", new PlcUSINT(stepCodeColourWhite));
+        _map.put("maskch", new PlcBOOL(maskch));
+        _map.put("maskcs", new PlcBOOL(maskcs));
+        _map.put("maskcv", new PlcBOOL(maskcv));
+        _map.put("maskcw", new PlcBOOL(maskcw));
+        return new PlcStruct(_map);
+      } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Relative_Control_HSV)) {
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+        // Struct
+        //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (short) 0x00, WithOption.WithName("KnxDatapoint.reserved0"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved1"));
+
+        // Simple Field: ch
+        boolean ch = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("ch"));
+
+        // Simple Field: stepCodeColourHue
+        byte stepCodeColourHue = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 3), WithOption.WithName("stepCodeColourHue"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved4"));
+
+        // Simple Field: cs
+        boolean cs = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("cs"));
+
+        // Simple Field: stepCodeColourSaturation
+        byte stepCodeColourSaturation = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 3), WithOption.WithName("stepCodeColourSaturation"));
+
+        // Reserved Field
+        FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("KnxDatapoint.reserved7"));
+
+        // Simple Field: cv
+        boolean cv = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("cv"));
+
+        // Simple Field: stepCodeColourBrightness
+        byte stepCodeColourBrightness = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 3), WithOption.WithName("stepCodeColourBrightness"));
+
+        Map<String, PlcValue> _map = new HashMap<>();
+        _map.put("ch", new PlcBOOL(ch));
+        _map.put("stepCodeColourHue", new PlcUSINT(stepCodeColourHue));
+        _map.put("cs", new PlcBOOL(cs));
+        _map.put("stepCodeColourSaturation", new PlcUSINT(stepCodeColourSaturation));
+        _map.put("cv", new PlcBOOL(cv));
+        _map.put("stepCodeColourBrightness", new PlcUSINT(stepCodeColourBrightness));
+        return new PlcStruct(_map);
       }
       return null;
     } finally {
@@ -10436,6 +10612,141 @@ public class KnxDatapoint {
 
       // Simple Field: roomTemperatureSetpointShiftBuildingProtection
       FieldWriterFactory.writeSimpleField((float) _value.getStruct().get("roomTemperatureSetpointShiftBuildingProtection").getFloat(), DataWriterFactory.writeFloat(writeBuffer, 16), WithOption.WithName("roomTemperatureSetpointShiftBuildingProtection"), WithOption.WithFloatEncoding("KNXFloat"));
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Value_ReactivePower)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // REAL
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((short) 0x00, DataWriterFactory.writeUnsignedShort(writeBuffer, 8));
+
+      // Simple Field: value
+      FieldWriterFactory.writeSimpleField((float) _value.getFloat(), DataWriterFactory.writeFloat(writeBuffer, 32), WithOption.WithName("value"));
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Colour_HSVW)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Struct
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((short) 0x00, DataWriterFactory.writeUnsignedShort(writeBuffer, 8));
+
+      // Simple Field: h
+      FieldWriterFactory.writeSimpleField((short) _value.getStruct().get("h").getShort(), DataWriterFactory.writeUnsignedShort(writeBuffer, 8), WithOption.WithName("h"));
+
+      // Simple Field: s
+      FieldWriterFactory.writeSimpleField((short) _value.getStruct().get("s").getShort(), DataWriterFactory.writeUnsignedShort(writeBuffer, 8), WithOption.WithName("s"));
+
+      // Simple Field: v
+      FieldWriterFactory.writeSimpleField((short) _value.getStruct().get("v").getShort(), DataWriterFactory.writeUnsignedShort(writeBuffer, 8), WithOption.WithName("v"));
+
+      // Simple Field: w
+      FieldWriterFactory.writeSimpleField((short) _value.getStruct().get("w").getShort(), DataWriterFactory.writeUnsignedShort(writeBuffer, 8), WithOption.WithName("w"));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((short) 0x00, DataWriterFactory.writeUnsignedShort(writeBuffer, 8));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: mh
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("mh").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("mh"));
+
+      // Simple Field: ms
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("ms").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("ms"));
+
+      // Simple Field: mv
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("mv").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("mv"));
+
+      // Simple Field: mw
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("mw").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("mw"));
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Relative_Control_HSVW)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Struct
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((short) 0x00, DataWriterFactory.writeUnsignedShort(writeBuffer, 8));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: cr
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("cr").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("cr"));
+
+      // Simple Field: stepCodeColourRed
+      FieldWriterFactory.writeSimpleField((byte) _value.getStruct().get("stepCodeColourRed").getByte(), DataWriterFactory.writeUnsignedByte(writeBuffer, 3), WithOption.WithName("stepCodeColourRed"));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: cg
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("cg").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("cg"));
+
+      // Simple Field: stepCodeColourGreen
+      FieldWriterFactory.writeSimpleField((byte) _value.getStruct().get("stepCodeColourGreen").getByte(), DataWriterFactory.writeUnsignedByte(writeBuffer, 3), WithOption.WithName("stepCodeColourGreen"));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: cb
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("cb").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("cb"));
+
+      // Simple Field: stepCodeColourBlue
+      FieldWriterFactory.writeSimpleField((byte) _value.getStruct().get("stepCodeColourBlue").getByte(), DataWriterFactory.writeUnsignedByte(writeBuffer, 3), WithOption.WithName("stepCodeColourBlue"));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: cw
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("cw").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("cw"));
+
+      // Simple Field: stepCodeColourWhite
+      FieldWriterFactory.writeSimpleField((byte) _value.getStruct().get("stepCodeColourWhite").getByte(), DataWriterFactory.writeUnsignedByte(writeBuffer, 3), WithOption.WithName("stepCodeColourWhite"));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: maskch
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("maskch").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("maskch"));
+
+      // Simple Field: maskcs
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("maskcs").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("maskcs"));
+
+      // Simple Field: maskcv
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("maskcv").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("maskcv"));
+
+      // Simple Field: maskcw
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("maskcw").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("maskcw"));
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Relative_Control_HSV)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Struct
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((short) 0x00, DataWriterFactory.writeUnsignedShort(writeBuffer, 8));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: ch
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("ch").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("ch"));
+
+      // Simple Field: stepCodeColourHue
+      FieldWriterFactory.writeSimpleField((byte) _value.getStruct().get("stepCodeColourHue").getByte(), DataWriterFactory.writeUnsignedByte(writeBuffer, 3), WithOption.WithName("stepCodeColourHue"));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: cs
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("cs").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("cs"));
+
+      // Simple Field: stepCodeColourSaturation
+      FieldWriterFactory.writeSimpleField((byte) _value.getStruct().get("stepCodeColourSaturation").getByte(), DataWriterFactory.writeUnsignedByte(writeBuffer, 3), WithOption.WithName("stepCodeColourSaturation"));
+
+      // Reserved Field
+      FieldWriterFactory.writeReservedField((byte) 0x00, DataWriterFactory.writeUnsignedByte(writeBuffer, 4));
+
+      // Simple Field: cv
+      FieldWriterFactory.writeSimpleField((boolean) _value.getStruct().get("cv").getBoolean(), DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("cv"));
+
+      // Simple Field: stepCodeColourBrightness
+      FieldWriterFactory.writeSimpleField((byte) _value.getStruct().get("stepCodeColourBrightness").getByte(), DataWriterFactory.writeUnsignedByte(writeBuffer, 3), WithOption.WithName("stepCodeColourBrightness"));
     }
   }
 
@@ -14851,6 +15162,141 @@ public class KnxDatapoint {
 
       // Simple Field: roomTemperatureSetpointShiftBuildingProtection
       lengthInBits += 16;
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Value_ReactivePower)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // REAL
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      lengthInBits += 8;
+
+      // Simple Field: value
+      lengthInBits += 32;
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Colour_HSVW)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Struct
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      lengthInBits += 8;
+
+      // Simple Field: h
+      lengthInBits += 8;
+
+      // Simple Field: s
+      lengthInBits += 8;
+
+      // Simple Field: v
+      lengthInBits += 8;
+
+      // Simple Field: w
+      lengthInBits += 8;
+
+      // Reserved Field
+      lengthInBits += 8;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: mh
+      lengthInBits += 1;
+
+      // Simple Field: ms
+      lengthInBits += 1;
+
+      // Simple Field: mv
+      lengthInBits += 1;
+
+      // Simple Field: mw
+      lengthInBits += 1;
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Relative_Control_HSVW)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Struct
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      lengthInBits += 8;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: cr
+      lengthInBits += 1;
+
+      // Simple Field: stepCodeColourRed
+      lengthInBits += 3;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: cg
+      lengthInBits += 1;
+
+      // Simple Field: stepCodeColourGreen
+      lengthInBits += 3;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: cb
+      lengthInBits += 1;
+
+      // Simple Field: stepCodeColourBlue
+      lengthInBits += 3;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: cw
+      lengthInBits += 1;
+
+      // Simple Field: stepCodeColourWhite
+      lengthInBits += 3;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: maskch
+      lengthInBits += 1;
+
+      // Simple Field: maskcs
+      lengthInBits += 1;
+
+      // Simple Field: maskcv
+      lengthInBits += 1;
+
+      // Simple Field: maskcw
+      lengthInBits += 1;
+    } else if (EvaluationHelper.equals(datapointType, KnxDatapointType.DPT_Relative_Control_HSV)) {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Struct
+      //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // Reserved Field
+      lengthInBits += 8;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: ch
+      lengthInBits += 1;
+
+      // Simple Field: stepCodeColourHue
+      lengthInBits += 3;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: cs
+      lengthInBits += 1;
+
+      // Simple Field: stepCodeColourSaturation
+      lengthInBits += 3;
+
+      // Reserved Field
+      lengthInBits += 4;
+
+      // Simple Field: cv
+      lengthInBits += 1;
+
+      // Simple Field: stepCodeColourBrightness
+      lengthInBits += 3;
     }
     return lengthInBits;
   }

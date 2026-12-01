@@ -19,7 +19,9 @@
 -->
 <xsl:stylesheet version="2.0"
                 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                xmlns:xs="http://www.w3.org/2001/XMLSchema"
                 xmlns:fn="http://www.w3.org/2005/xpath-functions"
+                xmlns:compat="urn:plc4x:knx:enum-compatibility"
                 xmlns:knx="http://knx.org/xml/project/20">
 
     <xsl:output
@@ -28,7 +30,26 @@
         encoding="utf-8"
     />
 
+    <xsl:variable name="enum-values" select="document('knx-enum-values.xml')"/>
+    <xsl:key name="enum-entry" match="enum/entry" use="concat(../@kind, '/', @id)"/>
+
+    <xsl:function name="compat:entry" as="element(entry)">
+        <xsl:param name="kind" as="xs:string"/>
+        <xsl:param name="id" as="xs:string"/>
+        <xsl:variable name="entry" select="key('enum-entry', concat($kind, '/', $id), $enum-values)"/>
+        <xsl:if test="count($entry) ne 1">
+            <xsl:message terminate="yes">Expected one published KNX <xsl:value-of select="$kind"/> allocation for <xsl:value-of select="$id"/> in knx-enum-values.xml.</xsl:message>
+        </xsl:if>
+        <xsl:sequence select="$entry"/>
+    </xsl:function>
+
     <xsl:template match="/">
+        <xsl:for-each select="$enum-values/knx-enum-values/enum">
+            <xsl:if test="count(entry) ne count(distinct-values(entry/@value)) or
+                          count(entry) ne count(distinct-values(entry/@symbol))">
+                <xsl:message terminate="yes">Duplicate KNX enum value or symbol for <xsl:value-of select="@kind"/> in knx-enum-values.xml.</xsl:message>
+            </xsl:if>
+        </xsl:for-each>
 /*
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements.  See the NOTICE file
@@ -92,7 +113,9 @@
     ['25' DATE_AND_TIME ['', '0', 'DPT_12_BYTE_SIGNED_VALUE',  '"DATE_AND_TIME"',             'DATE_AND_TIME']]
     ['26' DT            ['', '0', 'DPT_12_BYTE_SIGNED_VALUE',  '"DT"',                        'DATE_AND_TIME']]
     // End: Custom types
-        <xsl:apply-templates select="knx:KNX/knx:MasterData/knx:DatapointTypes/knx:DatapointType/knx:DatapointSubtypes/knx:DatapointSubtype"/>
+        <xsl:apply-templates select="knx:KNX/knx:MasterData/knx:DatapointTypes/knx:DatapointType/knx:DatapointSubtypes/knx:DatapointSubtype">
+            <xsl:sort select="compat:entry('datapoint', string(@Id))/@value" data-type="number"/>
+        </xsl:apply-templates>
 ]
 
 [enum uint 16 KnxInterfaceObjectType(string 8 code, string 8 name)
@@ -113,7 +136,9 @@
 
 [enum uint 16 KnxManufacturer(uint 16 number, string 8 name)
     ['0' M_UNKNOWN ['0', '"Unknown Manufacturer"']]
-    <xsl:apply-templates select="knx:KNX/knx:MasterData/knx:Manufacturers/knx:Manufacturer"/>
+    <xsl:apply-templates select="knx:KNX/knx:MasterData/knx:Manufacturers/knx:Manufacturer">
+        <xsl:sort select="compat:entry('manufacturer', string(@KnxManufacturerId))/@value" data-type="number"/>
+    </xsl:apply-templates>
 ]
 
 [dataIo KnxDatapoint(KnxDatapointType datapointType)
@@ -239,6 +264,7 @@
         ]
 
     <xsl:for-each select="knx:KNX/knx:MasterData/knx:DatapointTypes/knx:DatapointType/knx:DatapointSubtypes/knx:DatapointSubtype">
+        <xsl:sort select="compat:entry('datapoint', string(@Id))/@value" data-type="number"/>
         <xsl:call-template name="generateDataIoEntry">
             <xsl:with-param name="datapointSubtype" select="."/>
         </xsl:call-template>
@@ -263,23 +289,17 @@
     </xsl:template>
 
     <xsl:template match="knx:DatapointSubtype">
-        <xsl:variable name="datapointSubtypeId">
-            <xsl:choose>
-                <xsl:when test="fn:starts-with(@Name, 'DPT')">DPT_<xsl:value-of select="fn:substring-after(fn:replace(fn:replace(fn:replace(fn:replace(fn:replace(fn:replace(@Name, '\[', '_'), '\]', ''), '&#x00B3;', '_3'), '&#xB5;', 'y'), '/', ''), '-', '_'), 'DPT_')"/></xsl:when>
-                <xsl:otherwise>DPT_<xsl:for-each select="tokenize(@Name, ' ')"><xsl:value-of select="concat(upper-case(substring(.,1,1)), substring(., 2))"/><xsl:if test="position()!=last()">_</xsl:if></xsl:for-each></xsl:otherwise>
-            </xsl:choose>
-        </xsl:variable>
+        <xsl:variable name="entry" select="compat:entry('datapoint', string(@Id))"/>
         <xsl:variable name="datapointTypeId">
             <xsl:call-template name="getDatapointTypeId">
                 <xsl:with-param name="contextNode" select="../.."/>
             </xsl:call-template>
         </xsl:variable>
-        <xsl:variable name="datapointSubtype" select="//knx:DatapointSubtype[@Name = $datapointSubtypeId]"/>
         <xsl:variable name="datapointPlcValueType">
             <xsl:call-template name="getPlcValueType">
                 <xsl:with-param name="datapointSubtype" select="."/>
             </xsl:call-template>
-        </xsl:variable>['<xsl:value-of select="position() + 26"/>' <xsl:value-of select="$datapointSubtypeId"/> ['<xsl:value-of select="@Id"/>', '<xsl:value-of select="@Number"/>', '<xsl:value-of select="$datapointTypeId"/>', '"<xsl:value-of select="@Text"/>"', '<xsl:value-of select="$datapointPlcValueType"/>']]
+        </xsl:variable>['<xsl:value-of select="$entry/@value"/>' <xsl:value-of select="$entry/@symbol"/> ['<xsl:value-of select="@Id"/>', '<xsl:value-of select="@Number"/>', '<xsl:value-of select="$datapointTypeId"/>', '"<xsl:value-of select="@Text"/>"', '<xsl:value-of select="$datapointPlcValueType"/>']]
     </xsl:template>
 
     <xsl:template match="knx:InterfaceObjectType">
@@ -330,21 +350,7 @@
     </xsl:template>
 
     <xsl:template match="knx:Manufacturer">
-        <xsl:variable name="manufacturerId">
-            <xsl:choose>
-                <xsl:when test="@Name = 'Phoenix Contact' and @KnxManufacturerId = '655'">PHOENIX_CONTACT_2</xsl:when>
-                <xsl:when test="@Name = '3ATEL'">THREEATEL</xsl:when>
-                <xsl:when test="@Name = '1Home'">ONEHOME</xsl:when>
-                <xsl:when test="@Name = 'Simon'">SIMON_<xsl:value-of select="@KnxManufacturerId"/></xsl:when>
-                <xsl:when test="@Name = &quot;Can&apos;nX&quot;">CannX</xsl:when>
-                <xsl:when test="@Name = 'Not Assigned'">NOT_ASSIGNED_<xsl:value-of select="@KnxManufacturerId"/></xsl:when>
-                <xsl:otherwise>
-                    <xsl:call-template name="getIdFromText">
-                        <xsl:with-param name="text" select="@Name"/>
-                    </xsl:call-template>
-                </xsl:otherwise>
-            </xsl:choose>
-        </xsl:variable>['<xsl:value-of select="position()"/>' M_<xsl:value-of select="$manufacturerId"/> ['<xsl:value-of select="@KnxManufacturerId"/>', '"<xsl:value-of select="fn:replace(normalize-space(@Name),'&#xa0;', ' ')"/>"']]
+        <xsl:variable name="entry" select="compat:entry('manufacturer', string(@KnxManufacturerId))"/>['<xsl:value-of select="$entry/@value"/>' <xsl:value-of select="$entry/@symbol"/> ['<xsl:value-of select="@KnxManufacturerId"/>', '"<xsl:value-of select="fn:replace(normalize-space(@Name),'&#xa0;', ' ')"/>"']]
     </xsl:template>
 
     <xsl:template name="getDatatypeId">
@@ -374,12 +380,7 @@
 
     <xsl:template name="generateDataIoEntry">
         <xsl:param name="datapointSubtype"/>
-        <xsl:variable name="datapointSubtypeId">
-            <xsl:choose>
-                <xsl:when test="fn:starts-with(@Name, 'DPT')">DPT_<xsl:value-of select="fn:substring-after(fn:replace(fn:replace(fn:replace(fn:replace(fn:replace(fn:replace(@Name, '\[', '_'), '\]', ''), '&#x00B3;', '_3'), '&#xB5;', 'y'), '/', ''), '-', '_'), 'DPT_')"/></xsl:when>
-                <xsl:otherwise>DPT_<xsl:for-each select="tokenize(@Name, ' ')"><xsl:value-of select="concat(upper-case(substring(.,1,1)), substring(., 2))"/><xsl:if test="position()!=last()">_</xsl:if></xsl:for-each></xsl:otherwise>
-            </xsl:choose>
-        </xsl:variable>
+        <xsl:variable name="datapointSubtypeId" select="compat:entry('datapoint', string($datapointSubtype/@Id))/@symbol"/>
         <xsl:variable name="datapointValueType">
             <xsl:call-template name="getPlcValueType">
                 <xsl:with-param name="datapointSubtype" select="$datapointSubtype"/>
