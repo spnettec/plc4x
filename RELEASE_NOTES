@@ -28,6 +28,11 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go KNXnet/IP: a connect cancelled after the
+  CONNECT_REQUEST went out now disconnects a tunnel the gateway
+  still assigns, instead of leaving the slot taken for about
+  two minutes.
+
 - plc4go KNXnet/IP: Close waits for the keepalive sender and
   cancels a heartbeat under way, so no CONNECTIONSTATE_REQUEST
   runs after Close returned.
