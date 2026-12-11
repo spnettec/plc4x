@@ -140,7 +140,7 @@
         <java-websocket.version>1.6.0</java-websocket.version>
         <javapoet.version>0.22.0</javapoet.version>
         <!-- When updating this to the latest version, we're getting errors in the opcua server tests -->
-        <jaxb.version>4.0.5</jaxb.version>
+        <jaxb.version>4.0.6</jaxb.version>
         <jna.version>5.19.1</jna.version>
         <joda-time.version>2.15.1</joda-time.version>
         <jserialcom.version>2.11.4</jserialcom.version>
@@ -150,7 +150,7 @@
         <!-- Karaf the generated driver features are verified against, and the karaf-maven-plugin version -->
         <karaf.version>4.5.0</karaf.version>
         <logback.version>1.6.6</logback.version>
-        <maven-artifact.version>3.10.0</maven-artifact.version>
+        <maven-artifact.version>3.10.3</maven-artifact.version>
         <mockito.version>5.25.0</mockito.version>
         <!-- Netty 4.2.x serial transport issues fixed in SerialChannel/SerialPollingSelector (YOFC) -->
         <netty.version>4.2.19.Final</netty.version>
