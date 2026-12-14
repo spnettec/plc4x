@@ -28,6 +28,14 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: subscriptions can be unsubscribed. Unsubscribe
+  deletes the device notification behind each handle, and
+  closing a connection deletes the ones it still holds;
+  before, every notification stayed on the device, and a
+  TwinCAT 3 runtime went on sending its samples. A
+  notification the device refuses to add is now an error
+  instead of a subscription that never delivers.
+
 - plc4go ADS: when the device closed the connection, the codec
   went back to reading it at once and logged "error filling
   buffer: EOF" many times a second, instead of giving up. The
