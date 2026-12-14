@@ -28,6 +28,15 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: one failing item no longer spoils a multi-item
+  read. An item the device could not read made every item
+  after it read the wrong bytes, reported OK: the device keeps
+  the failed item's slot in its answer, and the driver did not
+  skip it. Each item is now read from its own slot. A tag that
+  does not resolve, such as a symbol a new program removed, is
+  answered with INVALID_ADDRESS and the other tags are read;
+  before, it failed the whole read.
+
 - plc4go ADS: subscriptions can be unsubscribed. Unsubscribe
   deletes the device notification behind each handle, and
   closing a connection deletes the ones it still holds;
