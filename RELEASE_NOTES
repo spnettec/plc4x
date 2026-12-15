@@ -5,6 +5,12 @@
 New Features
 ------------
 
+- plc4go ADS: load-symbol-and-data-type-tables=false connects
+  without uploading the symbol and data-type tables, as in
+  plc4j. Only direct addresses can be used then; a symbolic
+  address is refused with an error that says why, and browsing
+  answers UNSUPPORTED.
+
 - plc4go ADS: how long the driver waits for the device to
   answer a request can be set with the request-timeout-ms
   connection option, as in plc4j. It defaults to 4 seconds,
