@@ -54,6 +54,15 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: a value whose type is named after another one -
+  an enum, an alias (T_MaxString, HRESULT, a struct alias), a
+  subrange - could not be read, and a struct with such a member
+  failed as a whole. It is now read as the type it names. A
+  POINTER TO, REFERENCE TO or interface reads as the address it
+  holds. Struct members are read from their own offsets, so the
+  members of a UNION, BIT members and arrays of padded structs
+  come out right.
+
 - plc4go ADS: a request the AMS router could not deliver, for
   example to a target net id it does not know, failed with
   "timeout" after the request timeout, and its answer made the
