@@ -5,6 +5,12 @@
 New Features
 ------------
 
+- plc4go ADS: a discovered device's attributes carry the names
+  plc4j gives them: host-name, twin-cat-version, fingerprint.
+  The camelCase names used before (hostName, twinCatVersion)
+  are still set, with the same values, and are deprecated; they
+  will be removed in a later release.
+
 - plc4go ADS: browsing returns what plc4j's browse returns for
   each symbol: its members as children, whether it is
   writable, and the comment, index group, index offset and
