@@ -28,6 +28,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j TCP transport (S7 through COTP, ADS): a connection the
+  device closed first was never closed on our side, also not by
+  closing the PLC4X connection, and stayed in CLOSE_WAIT with
+  its file descriptor. A client that reconnected after each drop
+  collected one such socket per drop. The socket is now closed
+  as soon as the drop is noticed, as in 0.13.
+
 - plc4j drivers in OSGi (e.g. Apache Karaf) could not find any
   transport and failed every connection with "Unsupported
   transport". The transport bundles register their transports
