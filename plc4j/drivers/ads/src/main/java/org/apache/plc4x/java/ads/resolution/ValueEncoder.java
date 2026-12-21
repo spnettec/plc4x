@@ -21,8 +21,8 @@ package org.apache.plc4x.java.ads.resolution;
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeArrayInfo;
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
 import org.apache.plc4x.java.ads.readwrite.DataItem;
-import org.apache.plc4x.java.ads.readwrite.utils.StaticHelper;
 import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
+import org.apache.plc4x.java.ads.readwrite.utils.StaticHelper;
 import org.apache.plc4x.java.api.types.PlcValueType;
 import org.apache.plc4x.java.api.value.PlcValue;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
@@ -67,7 +67,7 @@ public final class ValueEncoder {
             if (!(value instanceof PlcStruct s)) {
                 throw new PlcRuntimeException("Expected PlcStruct for struct tag " + tag.dataTypeName());
             }
-            encodeStruct(wb, dataType, s, tag.stringEncoding());
+            encodeStruct(wb, AdsTypeResolution.underlyingType(dataTypeTable, dataType), s, tag.stringEncoding());
             return;
         }
         if (tag.plcValueType() == PlcValueType.List) {
@@ -87,8 +87,7 @@ public final class ValueEncoder {
     private void encodePartialArray(WriteBuffer wb,
                                     AdsDataTypeTableEntry arrayDataType,
                                     List<AdsDataTypeArrayInfo> dims,
-                                    PlcList list,
-                                    String stringEncoding) throws BufferException {
+                                    PlcList list, String stringEncoding) throws BufferException {
         if (dims.isEmpty()) {
             encodeArrayElement(wb, arrayDataType, list, stringEncoding);
             return;
@@ -122,8 +121,7 @@ public final class ValueEncoder {
      * safety net.
      */
     private void encodeArrayElement(WriteBuffer wb, AdsDataTypeTableEntry arrayDataType,
-                                    PlcList listValue,
-                                    String stringEncoding) throws BufferException {
+                                    PlcList listValue, String stringEncoding) throws BufferException {
         for (PlcValue v : listValue.getList()) {
             encodeLeafElement(wb, arrayDataType, v, stringEncoding);
         }
@@ -131,21 +129,11 @@ public final class ValueEncoder {
 
     /** Encode a single element of {@code arrayDataType}; element type from secondary name. */
     private void encodeLeafElement(WriteBuffer wb, AdsDataTypeTableEntry arrayDataType,
-                                   PlcValue value,
-                                   String stringEncoding) throws BufferException {
+                                   PlcValue value, String stringEncoding) throws BufferException {
         String elementTypeName = arrayDataType.getSecondaryName();
         AdsDataTypeTableEntry elementType = dataTypeTable.get(elementTypeName);
         if (elementType != null) {
-            if (!elementType.getChildren().isEmpty()) {
-                if (!(value instanceof PlcStruct s)) {
-                    throw new PlcRuntimeException("Expected PlcStruct for struct array element");
-                }
-                encodeStruct(wb, elementType, s, stringEncoding);
-                return;
-            }
-            int stringLen = stringLengthForLeaf(elementType);
-            PlcValueType plcType = TagResolver.plcValueTypeForName(elementType.getMainName(), elementType);
-            serializeLeaf(wb, value, plcType, stringLen, stringEncoding);
+            encodeEntry(wb, elementType, value, "array element", stringEncoding);
             return;
         }
         int stringLen = TagResolver.extractStringLength(elementTypeName);
@@ -157,12 +145,51 @@ public final class ValueEncoder {
             long perElement = arrayDataType.getSize() / totalElements;
             stringLen = elementTypeName.equals("WSTRING") ? (int) (perElement / 2 - 1) : (int) (perElement - 1);
         }
-        PlcValueType plcType = TagResolver.plcValueTypeForName(elementTypeName, null);
-        serializeLeaf(wb, value, plcType, stringLen, stringEncoding);
+        encodePrimitive(wb, value, elementTypeName, stringLen, stringEncoding);
     }
 
-    private void encodeStruct(WriteBuffer wb, AdsDataTypeTableEntry dataType, PlcStruct s,
-                              String stringEncoding) throws BufferException {
+    /**
+     * Encodes a value of a type described by a data type table entry. An enum, alias or subrange
+     * is encoded as the type it names, so a struct alias is encoded as the struct and an enum as
+     * its base type.
+     */
+    private void encodeEntry(WriteBuffer wb, AdsDataTypeTableEntry type, PlcValue value,
+                             String what, String stringEncoding) throws BufferException {
+        type = AdsTypeResolution.underlyingType(dataTypeTable, type);
+        if (!type.getArrayInfo().isEmpty()) {
+            if (!(value instanceof PlcList list)) {
+                throw new PlcRuntimeException("Expected PlcList for array " + what);
+            }
+            encodePartialArray(wb, type, type.getArrayInfo(), list, stringEncoding);
+            return;
+        }
+        if (!type.getChildren().isEmpty() || AdsTypeResolution.isEmptyStruct(type)) {
+            if (!(value instanceof PlcStruct s)) {
+                throw new PlcRuntimeException("Expected PlcStruct for struct " + what);
+            }
+            encodeStruct(wb, type, s, stringEncoding);
+            return;
+        }
+        AdsTypeResolution.Leaf leaf = AdsTypeResolution.leafType(dataTypeTable, type);
+        if (leaf == null) {
+            throw new BufferException("Cannot encode a value of data type '" + type.getMainName()
+                + "': it names no type PLC4X knows");
+        }
+        serializeLeaf(wb, value, leaf.plcValueType(), leaf.stringLength(), stringEncoding);
+    }
+
+    /** Encodes a value of a primitive type that is not in the data type table, named by its type name. */
+    private static void encodePrimitive(WriteBuffer wb, PlcValue value, String typeName,
+                                        int stringLength, String stringEncoding) throws BufferException {
+        PlcValueType plcType = AdsTypeResolution.primitiveValueType(typeName);
+        if (plcType == null) {
+            throw new BufferException("Cannot encode a value of data type '" + typeName
+                + "': it is neither in the data type table nor a type PLC4X knows");
+        }
+        serializeLeaf(wb, value, plcType, stringLength, stringEncoding);
+    }
+
+    private void encodeStruct(WriteBuffer wb, AdsDataTypeTableEntry dataType, PlcStruct s, String stringEncoding) throws BufferException {
         int startBytePos = wb.getPositionInBits() / 8;
         int totalSize = (int) dataType.getSize();
         int curPos = 0;
@@ -199,28 +226,20 @@ public final class ValueEncoder {
                     if (childTypeName.equals("STRING")) stringLen = (int) (child.getSize() - 1);
                     else if (childTypeName.equals("WSTRING")) stringLen = (int) (child.getSize() / 2 - 1);
                 }
-                PlcValueType plcType = TagResolver.plcValueTypeForName(childTypeName, null);
-                serializeLeaf(wb, v, plcType, stringLen, stringEncoding);
-            } else if (!childType.getArrayInfo().isEmpty()) {
-                if (!(v instanceof PlcList list)) {
-                    throw new PlcRuntimeException("Expected PlcList for array field " + child.getMainName());
-                }
-                encodePartialArray(wb, childType, childType.getArrayInfo(), list, stringEncoding);
-            } else if (!childType.getChildren().isEmpty()) {
-                if (!(v instanceof PlcStruct ns)) {
-                    throw new PlcRuntimeException("Expected PlcStruct for struct field " + child.getMainName());
-                }
-                encodeStruct(wb, childType, ns, stringEncoding);
+                encodePrimitive(wb, v, childTypeName, stringLen, stringEncoding);
             } else {
-                int stringLen = stringLengthForLeaf(childType);
-                PlcValueType plcType = TagResolver.plcValueTypeForName(childType.getMainName(), childType);
-                serializeLeaf(wb, v, plcType, stringLen, stringEncoding);
+                encodeEntry(wb, childType, v, "field " + child.getMainName(), stringEncoding);
             }
             curPos = (wb.getPositionInBits() / 8) - startBytePos;
         }
         if (curPos < totalSize) {
             writeZeroBytes(wb, totalSize - curPos);
         }
+    }
+
+    private static void writeZeroBytes(WriteBuffer wb, int n) throws BufferException {
+        if (n <= 0) return;
+        wb.writeBits(n * 8, new byte[n]);
     }
 
     private static void serializeLeaf(WriteBuffer wb, PlcValue value, PlcValueType plcType,
@@ -234,20 +253,5 @@ public final class ValueEncoder {
             return;
         }
         DataItem.staticSerialize(wb, value, plcType, stringLength);
-    }
-
-    private static void writeZeroBytes(WriteBuffer wb, int n) throws BufferException {
-        if (n <= 0) return;
-        wb.writeBits(n * 8, new byte[n]);
-    }
-
-    private static int stringLengthForLeaf(AdsDataTypeTableEntry leaf) {
-        int n = TagResolver.extractStringLength(leaf.getMainName());
-        if (n != 0) return n;
-        n = TagResolver.extractStringLength(leaf.getSecondaryName());
-        if (n != 0) return n;
-        if (leaf.getMainName().equals("STRING")) return (int) (leaf.getSize() - 1);
-        if (leaf.getMainName().equals("WSTRING")) return (int) (leaf.getSize() / 2 - 1);
-        return 0;
     }
 }

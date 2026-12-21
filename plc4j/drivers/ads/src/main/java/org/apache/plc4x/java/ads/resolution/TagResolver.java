@@ -161,7 +161,7 @@ public final class TagResolver {
                 (long) dimension.getLowerBound(), (long) dimension.getSize()));
         }
         return new ResolvedAdsTag(resolved.indexGroup(), resolved.indexOffset(), resolved.sizeInBytes(),
-            resolved.dataTypeName(), PlcValueType.List, resolved.stringLength(), dimensions);
+            resolved.dataTypeName(), PlcValueType.List, resolved.stringLength(), resolved.stringEncoding(), dimensions);
     }
 
     /**
@@ -198,7 +198,7 @@ public final class TagResolver {
         dimensions.addAll(resolved.remainingArrayInfo());
         return new ResolvedAdsTag(resolved.indexGroup(), resolved.indexOffset(),
             resolved.sizeInBytes() * elements, resolved.dataTypeName(), PlcValueType.List,
-            resolved.stringLength(), dimensions);
+            resolved.stringLength(), resolved.stringEncoding(), dimensions);
     }
 
     /**
@@ -253,6 +253,9 @@ public final class TagResolver {
                                        List<Integer> arrayIndices,
                                        AddressParser.AddressPart child,
                                        List<ArrayInfo> selection) {
+        // An enum, alias or subrange stands for the type it names: indices and members are those
+        // of that type, so a member of a struct alias is found in the struct.
+        dataType = AdsTypeResolution.underlyingType(dataTypeTable, dataType);
         if (!arrayIndices.isEmpty()) {
             return resolveArray(indexGroup, indexOffset, dataType, stringEncoding, arrayIndices, child, selection);
         }
@@ -379,27 +382,32 @@ public final class TagResolver {
             fieldType, stringEncoding, child.arrayIndices(), child.child(), selection);
     }
 
+    /**
+     * The tag that reads {@code dataType} whole. {@code dataType} has already been followed to the
+     * type it stands for (see {@link AdsTypeResolution#underlyingType}), so its name is that of an
+     * array, a struct or a primitive the decoder can look up.
+     */
     private ResolvedAdsTag finalizeLeaf(long indexGroup, long indexOffset,
                                         AdsDataTypeTableEntry dataType,
                                         String stringEncoding,
                                         List<AdsDataTypeArrayInfo> remainingArrayInfo) {
         String name = dataType.getMainName();
         long size = dataType.getSize();
-        int stringLen = extractStringLength(name);
-        if (stringLen == 0 && (name.equals("STRING") || name.equals("WSTRING"))) {
-            stringLen = name.equals("WSTRING") ? (int) (size / 2 - 1) : (int) (size - 1);
-        }
-
-        PlcValueType plcType;
         if (!dataType.getArrayInfo().isEmpty()) {
-            plcType = PlcValueType.List;
-        } else if (!dataType.getChildren().isEmpty()) {
-            plcType = PlcValueType.Struct;
-        } else {
-            plcType = plcValueTypeForName(name, dataType);
+            return new ResolvedAdsTag(indexGroup, indexOffset, size, name, PlcValueType.List,
+                0, stringEncoding, remainingArrayInfo);
         }
-        return new ResolvedAdsTag(indexGroup, indexOffset, size, name, plcType,
-            stringLen, stringEncoding, remainingArrayInfo);
+        if (!dataType.getChildren().isEmpty() || AdsTypeResolution.isEmptyStruct(dataType)) {
+            return new ResolvedAdsTag(indexGroup, indexOffset, size, name, PlcValueType.Struct,
+                0, stringEncoding, remainingArrayInfo);
+        }
+        AdsTypeResolution.Leaf leaf = AdsTypeResolution.leafType(dataTypeTable, dataType);
+        if (leaf == null) {
+            throw new PlcInvalidTagException("Cannot read a value of data type '" + name
+                + "': it names no type PLC4X knows");
+        }
+        return new ResolvedAdsTag(indexGroup, indexOffset, size, name, leaf.plcValueType(),
+            leaf.stringLength(), stringEncoding, remainingArrayInfo);
     }
 
     private ResolvedAdsTag primitiveLeaf(long indexGroup, long indexOffset,

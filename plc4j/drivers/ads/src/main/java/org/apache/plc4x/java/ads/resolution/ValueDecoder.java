@@ -27,9 +27,10 @@ import org.apache.plc4x.java.api.value.PlcValue;
 import org.apache.plc4x.java.spi.buffers.api.ReadBuffer;
 import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
+import org.apache.plc4x.java.spi.values.PlcBOOL;
 import org.apache.plc4x.java.spi.values.PlcList;
-import org.apache.plc4x.java.spi.values.PlcSTRING;
 import org.apache.plc4x.java.spi.values.PlcStruct;
+import org.apache.plc4x.java.spi.values.PlcSTRING;
 import org.apache.plc4x.java.spi.values.PlcWSTRING;
 
 import java.util.ArrayList;
@@ -47,7 +48,8 @@ import java.util.Map;
  * <ul>
  *   <li>{@code remainingArrayInfo} non-empty → produce nested {@link PlcList}, then recurse
  *   into the element type from the data type table.</li>
- *   <li>Leaf is a struct (children non-empty) → walk children, honoring offsets.</li>
+ *   <li>Leaf is a struct (children non-empty) → read each member from its own offset.</li>
+ *   <li>An enum, alias or subrange → decoded as the type it names.</li>
  *   <li>Otherwise → scalar via {@code DataItem.staticParse}.</li>
  * </ul>
  */
@@ -60,6 +62,9 @@ public final class ValueDecoder {
      * still grows past this if that many elements really are present on the wire.
      */
     private static final int MAX_INITIAL_CAPACITY = 1024;
+
+    /** The offset of a struct member that has no place in the struct's memory, such as a property. */
+    private static final long NOT_STORED_IN_THE_STRUCT = 0xFFFFFFFFL;
 
     private final Map<String, AdsDataTypeTableEntry> dataTypeTable;
 
@@ -84,7 +89,7 @@ public final class ValueDecoder {
             if (dataType == null) {
                 throw new BufferException("Unknown struct data type: " + tag.dataTypeName());
             }
-            return decodeStruct(rb, dataType, new LinkedHashSet<>(), tag.stringEncoding());
+            return decodeStruct(rb, AdsTypeResolution.underlyingType(dataTypeTable, dataType), new LinkedHashSet<>(), tag.stringEncoding());
         }
         if (tag.plcValueType() == PlcValueType.List) {
             // Whole array — type table has the dimensions.
@@ -94,6 +99,7 @@ public final class ValueDecoder {
             }
             return decodePartialArray(rb, dataType, dataType.getArrayInfo(), new LinkedHashSet<>(), tag.stringEncoding());
         }
+        // Scalar.
         return parseLeaf(rb, tag.plcValueType(), tag.stringLength(), tag.stringEncoding());
     }
 
@@ -104,8 +110,7 @@ public final class ValueDecoder {
     private PlcValue decodePartialArray(ReadBuffer rb,
                                         AdsDataTypeTableEntry arrayDataType,
                                         List<AdsDataTypeArrayInfo> dims,
-                                        Set<String> expanding,
-                                        String stringEncoding) throws BufferException {
+                                        Set<String> expanding, String stringEncoding) throws BufferException {
         if (dims.isEmpty()) {
             return decodeArrayElement(rb, arrayDataType, expanding, stringEncoding);
         }
@@ -133,19 +138,11 @@ public final class ValueDecoder {
      */
     private PlcValue decodeArrayElement(ReadBuffer rb,
                                         AdsDataTypeTableEntry arrayDataType,
-                                        Set<String> expanding,
-                                        String stringEncoding) throws BufferException {
+                                        Set<String> expanding, String stringEncoding) throws BufferException {
         String elementTypeName = arrayDataType.getSecondaryName();
         AdsDataTypeTableEntry elementType = dataTypeTable.get(elementTypeName);
         if (elementType != null) {
-            // Struct element → recurse; otherwise primitive via DataItem.
-            if (!elementType.getChildren().isEmpty()) {
-                return decodeStruct(rb, elementType, expanding, stringEncoding);
-            }
-            // Primitive element described by a data type table entry (e.g. STRING(80))
-            int stringLen = stringLengthForLeaf(elementType);
-            PlcValueType plcType = TagResolver.plcValueTypeForName(elementType.getMainName(), elementType);
-            return parseLeaf(rb, plcType, stringLen, stringEncoding);
+            return decodeEntry(rb, elementType, expanding, stringEncoding);
         }
         // Primitive element NOT in the table — take type from secondary name (e.g. INT, BOOL,
         // STRING(80)). This is the common TC3 case for arrays of primitives.
@@ -159,8 +156,48 @@ public final class ValueDecoder {
             long perElement = arrayDataType.getSize() / totalElements;
             stringLen = elementTypeName.equals("WSTRING") ? (int) (perElement / 2 - 1) : (int) (perElement - 1);
         }
-        PlcValueType plcType = TagResolver.plcValueTypeForName(elementTypeName, null);
-        return parseLeaf(rb, plcType, stringLen, stringEncoding);
+        return decodePrimitive(rb, elementTypeName, stringLen, stringEncoding);
+    }
+
+    /**
+     * Decodes a value of a type described by a data type table entry. An enum, alias or subrange
+     * is decoded as the type it names, so a struct alias is decoded as the struct and an enum as
+     * its base type.
+     */
+    private PlcValue decodeEntry(ReadBuffer rb, AdsDataTypeTableEntry type,
+                                 Set<String> expanding, String stringEncoding) throws BufferException {
+        type = AdsTypeResolution.underlyingType(dataTypeTable, type);
+        if (!type.getArrayInfo().isEmpty()) {
+            return decodePartialArray(rb, type, type.getArrayInfo(), expanding, stringEncoding);
+        }
+        if (!type.getChildren().isEmpty() || AdsTypeResolution.isEmptyStruct(type)) {
+            return decodeStruct(rb, type, expanding, stringEncoding);
+        }
+        AdsTypeResolution.Leaf leaf = AdsTypeResolution.leafType(dataTypeTable, type);
+        if (leaf == null) {
+            throw new BufferException("Cannot decode a value of data type '" + type.getMainName()
+                + "': it names no type PLC4X knows");
+        }
+        return parseLeaf(rb, leaf.plcValueType(), leaf.stringLength(), stringEncoding);
+    }
+
+    /** Decodes a value of a primitive type that is not in the data type table, named by its type name. */
+    private static PlcValue decodePrimitive(ReadBuffer rb, String typeName, int stringLength,
+                                            String stringEncoding) throws BufferException {
+        PlcValueType plcType = AdsTypeResolution.primitiveValueType(typeName);
+        if (plcType == null) {
+            throw new BufferException("Cannot decode a value of data type '" + typeName
+                + "': it is neither in the data type table nor a type PLC4X knows");
+        }
+        return parseLeaf(rb, plcType, stringLength, stringEncoding);
+    }
+
+    /**
+     * Decodes a value of the type a data type table entry describes, such as the type of a
+     * subscribed symbol. An enum, alias or subrange is decoded as the type it names.
+     */
+    public PlcValue decodeValueOf(ReadBuffer rb, AdsDataTypeTableEntry type) throws BufferException {
+        return decodeEntry(rb, type, new LinkedHashSet<>(), null);
     }
 
     /** Visible for tests: decodes a struct from a fresh path. */
@@ -179,8 +216,7 @@ public final class ValueDecoder {
      * @param expanding the type names already being decoded on this path
      */
     private PlcValue decodeStruct(ReadBuffer rb, AdsDataTypeTableEntry dataType,
-                                  Set<String> expanding,
-                                  String stringEncoding) throws BufferException {
+                                  Set<String> expanding, String stringEncoding) throws BufferException {
         String typeName = dataType.getMainName();
         if (!expanding.add(typeName)) {
             throw new BufferException("The data type table describes '" + typeName
@@ -193,32 +229,41 @@ public final class ValueDecoder {
         }
     }
 
+    /**
+     * Decodes a struct, each member from its own offset. Members do not have to follow one
+     * another: the members of a UNION all start at offset 0, and a member that is a bit
+     * ({@code ST_Bits.Bit_3 : BIT}) has its offset counted in bits. Afterwards the buffer stands at
+     * the end of the struct, padding included, which is where the next element of an array of
+     * them begins.
+     */
     private PlcValue decodeStructFields(ReadBuffer rb, AdsDataTypeTableEntry dataType,
-                                        Set<String> expanding,
-                                        String stringEncoding) throws BufferException {
+                                        Set<String> expanding, String stringEncoding) throws BufferException {
         Map<String, PlcValue> properties = new LinkedHashMap<>();
-        int startBytePos = rb.getPositionInBits() / 8;
-        int totalSize = (int) dataType.getSize();
-        int curPos = 0;
+        long start = rb.getPositionInBits() / 8;
+        long totalSize = dataType.getSize();
+        long end = start + totalSize;
 
         for (AdsDataTypeTableEntry child : dataType.getChildren()) {
-            // Skip TwinCAT compiler-generated / not-memory-mapped sentinel entries.
-            if (child.getOffset() == 0xFFFFFFFFL) {
+            // A member that has no place in the struct's memory, such as a property.
+            if (child.getOffset() == NOT_STORED_IN_THE_STRUCT) {
                 continue;
             }
-            // Skip overlapping (re-using same offset) and out-of-range children.
-            if (child.getOffset() < curPos) {
+            if (child.getFlagBitValues()) {
+                long byteOffset = child.getOffset() / 8;
+                int bit = (int) (child.getOffset() % 8);
+                if (byteOffset >= totalSize) {
+                    continue;
+                }
+                seek(rb, start + byteOffset);
+                int containing = rb.readBits(8)[0] & 0xFF;
+                properties.put(child.getMainName(), new PlcBOOL((containing & (1 << bit)) != 0));
                 continue;
             }
+            // A member that would lie outside the struct says the table is not to be trusted.
             if (child.getOffset() + child.getSize() > totalSize) {
                 continue;
             }
-            // Pad to child offset.
-            if (child.getOffset() > curPos) {
-                long padBytes = child.getOffset() - curPos;
-                rb.readBits((int) padBytes * 8);
-                curPos = (rb.getPositionInBits() / 8) - startBytePos;
-            }
+            seek(rb, start + child.getOffset());
 
             String childTypeName = child.getSecondaryName();
             AdsDataTypeTableEntry childType = dataTypeTable.get(childTypeName);
@@ -230,30 +275,34 @@ public final class ValueDecoder {
                     if (childTypeName.equals("STRING")) stringLen = (int) (child.getSize() - 1);
                     else if (childTypeName.equals("WSTRING")) stringLen = (int) (child.getSize() / 2 - 1);
                 }
-                PlcValueType plcType = TagResolver.plcValueTypeForName(childTypeName, null);
-                value = parseLeaf(rb, plcType, stringLen, stringEncoding);
-            } else if (!childType.getArrayInfo().isEmpty()) {
-                // Field is an array — fully read it.
-                value = decodePartialArray(rb, childType, childType.getArrayInfo(), expanding, stringEncoding);
-            } else if (!childType.getChildren().isEmpty()) {
-                // Nested struct.
-                value = decodeStruct(rb, childType, expanding, stringEncoding);
+                value = decodePrimitive(rb, childTypeName, stringLen, stringEncoding);
             } else {
-                // Primitive field with a data type table entry (e.g. STRING(80)).
-                int stringLen = stringLengthForLeaf(childType);
-                PlcValueType plcType = TagResolver.plcValueTypeForName(childType.getMainName(), childType);
-                value = parseLeaf(rb, plcType, stringLen, stringEncoding);
+                value = decodeEntry(rb, childType, expanding, stringEncoding);
             }
             properties.put(child.getMainName(), value);
-            curPos = (rb.getPositionInBits() / 8) - startBytePos;
+            end = Math.max(end, rb.getPositionInBits() / 8);
         }
 
-        // Skip trailing padding to keep the cursor aligned to the end of the struct.
-        if (curPos < totalSize) {
-            rb.readBits((totalSize - curPos) * 8);
-        }
+        // Leave the cursor at the end of the struct, trailing padding included.
+        seek(rb, end);
         return new PlcStruct(properties);
     }
+
+    /** Moves the buffer to a byte position, failing like a read would when the data ends before it. */
+    private static void seek(ReadBuffer rb, long bytePosition) throws BufferException {
+        if (bytePosition > Integer.MAX_VALUE / 8) {
+            throw new BufferException("Position " + bytePosition + " is beyond what a read buffer can hold");
+        }
+        try {
+            rb.setPositionInBits((int) (bytePosition * 8));
+        } catch (IllegalArgumentException e) {
+            throw new BufferException("The data ends before byte " + bytePosition, e);
+        }
+    }
+
+    /** Suppress unused-import warning in environments where WithOption isn't needed. */
+    @SuppressWarnings("unused")
+    private static final WithOption[] UNUSED_KEEP_IMPORT = new WithOption[0];
 
     private static PlcValue parseLeaf(ReadBuffer rb, PlcValueType plcType,
                                       int stringLength, String stringEncoding) throws BufferException {
@@ -265,19 +314,4 @@ public final class ValueDecoder {
         }
         return DataItem.staticParse(rb, plcType, stringLength);
     }
-
-    private static int stringLengthForLeaf(AdsDataTypeTableEntry leaf) {
-        int n = TagResolver.extractStringLength(leaf.getMainName());
-        if (n != 0) return n;
-        n = TagResolver.extractStringLength(leaf.getSecondaryName());
-        if (n != 0) return n;
-        // Last resort: derive from size.
-        if (leaf.getMainName().equals("STRING")) return (int) (leaf.getSize() - 1);
-        if (leaf.getMainName().equals("WSTRING")) return (int) (leaf.getSize() / 2 - 1);
-        return 0;
-    }
-
-    /** Suppress unused-import warning in environments where WithOption isn't needed. */
-    @SuppressWarnings("unused")
-    private static final WithOption[] UNUSED_KEEP_IMPORT = new WithOption[0];
 }
