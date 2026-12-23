@@ -54,6 +54,11 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: a connection that was set up never reported
+  itself as connected, so IsConnected was always false and Ping
+  failed with "not connected" without asking the device. It is
+  now marked connected once its setup completes.
+
 - plc4go S7: a reply that TCP delivered in pieces was never
   completed once its TPKT header had arrived, so the request
   waited for its timeout. The driver now keeps reading until
