@@ -133,9 +133,9 @@
         <httpcore.version>4.4.16</httpcore.version>
         <!-- YOFC: Jackson 3 (tools.jackson). Do not take upstream Jackson 2 versions —
          upstream reverted to Jackson 2 after the 3.x experiment; YOFC stays on Jackson 3. -->
-        <jackson.version>3.2.4</jackson.version>
+        <jackson.version>3.3.1</jackson.version>
         <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
-        <jackson.broken.version>2.22</jackson.broken.version>
+        <jackson.broken.version>2.23</jackson.broken.version>
         <jakarta-annotation.version>3.0.0</jakarta-annotation.version>
         <java-websocket.version>1.6.0</java-websocket.version>
         <javapoet.version>0.24.0</javapoet.version>

@@ -63,7 +63,7 @@ cd code-generation/language && mvn install -Pwith-java -DskipTests
 
 ## Jackson 3 迁移
 
-**方向：YOFC 从 Jackson 2 迁到了 Jackson 3（`tools.jackson`, `3.2.0`），上游停在 Jackson 2。** 这是 fork 的永久性偏离，不是「跟随上游」。合并时上游的 Jackson 2 代码要迁到 3，反向不成立。详见文末「上游同步 → Jackson 3 方向」。
+**方向：YOFC 从 Jackson 2 迁到了 Jackson 3（`tools.jackson`, `3.3.1`），上游停在 Jackson 2。** 这是 fork 的永久性偏离，不是「跟随上游」。合并时上游的 Jackson 2 代码要迁到 3，反向不成立。详见文末「上游同步 → Jackson 3 方向」。
 
 ### 迁移检查清单
 
@@ -259,10 +259,10 @@ mvn test   -Pwith-java -pl '!website' -DskipITs=true --fail-at-end   # 11564 个
 
 ### Jackson 3 方向（2026-09 复核）
 
-上游在 **Jackson 2**（`com.fasterxml.jackson`, 2.22.x）；YOFC 在 **Jackson 3**（`tools.jackson`, 3.2.0）。方向是 YOFC 单方面前进，不是「跟随上游迁移」——上游做过 3.x 试验后回退了。合并时不要接受上游的 Jackson 2 groupId/版本。
+上游在 **Jackson 2**（`com.fasterxml.jackson`, 2.22.x）；YOFC 在 **Jackson 3**（`tools.jackson`, 3.3.1）。方向是 YOFC 单方面前进，不是「跟随上游迁移」——上游做过 3.x 试验后回退了。合并时不要接受上游的 Jackson 2 groupId/版本。
 
 - `com.fasterxml.jackson.annotation.*` 是**对的**（Jackson 3 仍用这个包名放注解 + `jackson-annotations` 这个 artifact），不要"迁移"掉
-- `jackson-datatype-jsr310` 在 Jackson 3 下**没有 3.2.0 版本**（central 只到 3.0.0-rc2）：java.time 支持已并入 `jackson-databind`（`tools/jackson/databind/ext/javatime/`）。上游加的 `com.fasterxml.jackson.datatype:jackson-datatype-jsr310` 依赖要**删掉**而不是改 groupId
+- `jackson-datatype-jsr310` 在 Jackson 3 下**无需另加 3.x 模块**：java.time 支持已并入 `jackson-databind`（`tools/jackson/databind/ext/javatime/`）。上游加的 `com.fasterxml.jackson.datatype:jackson-datatype-jsr310` 依赖要**删掉**而不是改 groupId
 
 ### 非 Java 语言绑定：**一律取上游**（政策，2026-09 明确）
 
