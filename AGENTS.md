@@ -236,9 +236,10 @@ YOFC 自建的 PLC4X 代理服务器（`plc4j/tools/plc4x-server`），基于 Ne
 ## 上游同步
 
 - 远端：`origin` = `apache/plc4x`，`heyoulin` = `spnettec/plc4x`（YOFC fork）
-- 工作流：`git fetch origin && git merge origin/develop`（**不要 rebase**——历史里全是 merge commit）
-- 常见冲突类型：`protocols/bacnetip/.../bacnet-vendorids.mspec` 这类注册表型表追加，upstream 追加新 vendor，YOFC 那侧空白 → take-theirs。同时取上游对应的 Java/Go 生成产物
-- merge 完跑一次完整 root build + `git status` clean 验证 → push：`git push heyoulin heyoulin-kura`
+- 从父工作空间知识库 `projects/工作空间总览.md` 读取已审查检查点。核对远端后执行 `git fetch --no-tags origin develop`，确认旧检查点仍是 `origin/develop` 的祖先，按拓扑顺序逐项审查新增提交。
+- 适用项用 `git cherry-pick -x <sha>`，手工适配保留来源与理由。保留 YOFC 的 Maven 3、Jackson 3、驱动行为和版本。协议模型、各语言生成文件、测试报文成组核对，避免只改生成物。C-Bus 除 Java 回归还在 plc4go 运行 `go test ./internal/cbus ./protocols/cbus/readwrite/model`。
+- 记录跳过、延后与移植映射，运行根 reactor 回归。仅在工作树干净且连续区间审查验证完成后，用 `git merge --no-ff -s ours <核准的完整 SHA>` 收平历史。核对第一父为合并前 HEAD、第二父为核准 SHA，树与第一父一致。已有祖先不再合并。延后补丁可继续单独移植，勿重写旧历史。
+- 在工作空间知识库更新检查点。推送到 `heyoulin/heyoulin-kura` 须单独授权，确认本地与实际远端 SHA。详见父工作空间的上游同步策略。
 
 ### 版本号约定
 
