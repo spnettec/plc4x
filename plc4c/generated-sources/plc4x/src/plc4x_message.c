@@ -235,8 +235,15 @@ if( requestType == plc4c_plc4x_read_write_plc4x_request_type_READ_REQUEST ) { /*
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numTags;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numTags);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(tags);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_request* _value = NULL;
       _res = plc4c_plc4x_read_write_plc4x_tag_request_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -284,8 +291,15 @@ if( requestType == plc4c_plc4x_read_write_plc4x_request_type_READ_RESPONSE ) { /
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numTags;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numTags);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(tags);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_value_response* _value = NULL;
       _res = plc4c_plc4x_read_write_plc4x_tag_value_response_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -324,8 +338,15 @@ if( requestType == plc4c_plc4x_read_write_plc4x_request_type_WRITE_REQUEST ) { /
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numTags;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numTags);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(tags);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_value_request* _value = NULL;
       _res = plc4c_plc4x_read_write_plc4x_tag_value_request_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -373,8 +394,15 @@ if( requestType == plc4c_plc4x_read_write_plc4x_request_type_WRITE_RESPONSE ) { 
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numTags;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numTags);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(tags);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_response* _value = NULL;
       _res = plc4c_plc4x_read_write_plc4x_tag_response_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -501,9 +529,10 @@ plc4c_return_code plc4c_plc4x_read_write_plc4x_message_serialize(plc4x_spi_conte
   }
 
   // Array field (tags)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_read_request_tags);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->plc4x_read_request_tags);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_request* _value = (plc4c_plc4x_read_write_plc4x_tag_request*) plc4c_utils_list_get_value(_message->plc4x_read_request_tags, curItem);
       _res = plc4c_plc4x_read_write_plc4x_tag_request_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -535,9 +564,10 @@ plc4c_return_code plc4c_plc4x_read_write_plc4x_message_serialize(plc4x_spi_conte
   }
 
   // Array field (tags)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_read_response_tags);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->plc4x_read_response_tags);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_value_response* _value = (plc4c_plc4x_read_write_plc4x_tag_value_response*) plc4c_utils_list_get_value(_message->plc4x_read_response_tags, curItem);
       _res = plc4c_plc4x_read_write_plc4x_tag_value_response_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -563,9 +593,10 @@ plc4c_return_code plc4c_plc4x_read_write_plc4x_message_serialize(plc4x_spi_conte
   }
 
   // Array field (tags)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_write_request_tags);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->plc4x_write_request_tags);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_value_request* _value = (plc4c_plc4x_read_write_plc4x_tag_value_request*) plc4c_utils_list_get_value(_message->plc4x_write_request_tags, curItem);
       _res = plc4c_plc4x_read_write_plc4x_tag_value_request_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -597,9 +628,10 @@ plc4c_return_code plc4c_plc4x_read_write_plc4x_message_serialize(plc4x_spi_conte
   }
 
   // Array field (tags)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_write_response_tags);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->plc4x_write_response_tags);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_plc4x_read_write_plc4x_tag_response* _value = (plc4c_plc4x_read_write_plc4x_tag_response*) plc4c_utils_list_get_value(_message->plc4x_write_response_tags, curItem);
       _res = plc4c_plc4x_read_write_plc4x_tag_response_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -696,8 +728,8 @@ uint16_t plc4c_plc4x_read_write_plc4x_message_length_in_bits(plc4x_spi_context c
 
   // Array field
   if(_message->plc4x_read_request_tags != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_read_request_tags);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->plc4x_read_request_tags);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->plc4x_read_request_tags, curItem);
       lengthInBits += plc4c_plc4x_read_write_plc4x_tag_request_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_plc4x_read_write_plc4x_tag_request*) curElement);
     }
@@ -721,8 +753,8 @@ uint16_t plc4c_plc4x_read_write_plc4x_message_length_in_bits(plc4x_spi_context c
 
   // Array field
   if(_message->plc4x_read_response_tags != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_read_response_tags);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->plc4x_read_response_tags);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->plc4x_read_response_tags, curItem);
       lengthInBits += plc4c_plc4x_read_write_plc4x_tag_value_response_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_plc4x_read_write_plc4x_tag_value_response*) curElement);
     }
@@ -742,8 +774,8 @@ uint16_t plc4c_plc4x_read_write_plc4x_message_length_in_bits(plc4x_spi_context c
 
   // Array field
   if(_message->plc4x_write_request_tags != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_write_request_tags);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->plc4x_write_request_tags);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->plc4x_write_request_tags, curItem);
       lengthInBits += plc4c_plc4x_read_write_plc4x_tag_value_request_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_plc4x_read_write_plc4x_tag_value_request*) curElement);
     }
@@ -767,8 +799,8 @@ uint16_t plc4c_plc4x_read_write_plc4x_message_length_in_bits(plc4x_spi_context c
 
   // Array field
   if(_message->plc4x_write_response_tags != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->plc4x_write_response_tags);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->plc4x_write_response_tags);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->plc4x_write_response_tags, curItem);
       lengthInBits += plc4c_plc4x_read_write_plc4x_tag_response_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_plc4x_read_write_plc4x_tag_response*) curElement);
     }

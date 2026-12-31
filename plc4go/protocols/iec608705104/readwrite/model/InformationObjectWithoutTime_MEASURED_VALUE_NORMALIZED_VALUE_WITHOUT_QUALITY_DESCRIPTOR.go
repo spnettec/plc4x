@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_MEASURED_VALUE_NORMALIZED_VALUE_WITHOUT_QUA
 		Nva:                                  nva,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -252,6 +253,13 @@ func (m *_InformationObjectWithoutTime_MEASURED_VALUE_NORMALIZED_VALUE_WITHOUT_Q
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_MEASURED_VALUE_NORMALIZED_VALUE_WITHOUT_QUALITY_DESCRIPTOR"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_MEASURED_VALUE_NORMALIZED_VALUE_WITHOUT_QUALITY_DESCRIPTOR")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_MEASURED_VALUE_NORMALIZED_VALUE_WITHOUT_QUALITY_DESCRIPTOR")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

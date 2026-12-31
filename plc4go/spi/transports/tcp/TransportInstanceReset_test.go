@@ -50,7 +50,8 @@ func connectedTestInstance(t *testing.T) (*TransportInstance, net.Conn) {
 	}()
 
 	addr := listener.Addr().(*net.TCPAddr)
-	ti := NewTcpTransportInstance(addr, 1, nil, testutils.EnrichOptionsWithOptionsForTesting(t)...)
+	// Connection setup is not the deadline under test; allow normal scheduler latency.
+	ti := NewTcpTransportInstance(addr, 1000, nil, testutils.EnrichOptionsWithOptionsForTesting(t)...)
 	require.NoError(t, ti.Connect(context.Background()))
 	t.Cleanup(func() { _ = ti.Close() })
 

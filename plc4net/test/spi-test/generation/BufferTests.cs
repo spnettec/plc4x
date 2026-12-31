@@ -37,6 +37,143 @@ namespace org.apache.plc4net.spi.test.generation
         }
 
         [Fact]
+        public void An_array_element_that_read_nothing_fails_the_array()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.EnsureAdvanced(8, "items", 3));
+            Assert.Equal("reading item 3 of items did not advance the read position", e.Message);
+        }
+
+        [Fact]
+        public void A_byte_array_of_a_given_length_reads_that_many_bytes()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            Assert.Equal(new byte[] { 0x02, 0x03 }, rb.ReadByteArrayOfLength("items", 2));
+            Assert.Equal(24, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-1L)]
+        [InlineData(3L)]
+        // (int) n * 8 wraps to 8 for this size: it used to read a single byte.
+        [InlineData(0x20000001L)]
+        [InlineData(long.MaxValue)]
+        public void A_byte_array_length_outside_the_buffer_fails_before_reading(long byteLength)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.ReadByteArrayOfLength("items", byteLength));
+            Assert.Contains("items", e.Message);
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Fact]
+        public void The_end_of_an_array_of_a_given_length_is_a_bit_position()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            Assert.Equal(24, rb.GetEndPosOfLength("items", 2));
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-1L)]
+        [InlineData(3L)]
+        [InlineData(0x20000001L)]
+        public void An_array_length_outside_the_buffer_fails_before_the_first_element(long byteLength)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.GetEndPosOfLength("items", byteLength));
+            Assert.Contains("items", e.Message);
+        }
+
+        [Theory]
+        [InlineData(0L, 8, 0)]
+        [InlineData(2L, 8, 2)]
+        [InlineData(16L, 1, 16)]
+        // A complex element counts as at least one bit.
+        [InlineData(16L, 0, 16)]
+        public void A_count_the_bits_left_can_hold_is_returned(long count, int minElementBits, int expected)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            Assert.Equal(expected, rb.GetCount("items", count, minElementBits));
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-1L, 8)]
+        [InlineData(3L, 8)]
+        [InlineData(2L, 16)]
+        [InlineData(17L, 1)]
+        [InlineData(17L, 0)]
+        // (int) n wraps to 1 for this count.
+        [InlineData(0x100000001L, 8)]
+        [InlineData(long.MaxValue, 1)]
+        public void A_count_outside_the_buffer_fails_before_the_first_element(long count, int minElementBits)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.GetCount("items", count, minElementBits));
+            Assert.Contains("items", e.Message);
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Fact]
+        public void A_string_of_a_given_length_reads_that_many_bits()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, (byte) 'a', (byte) 'b' });
+            rb.ReadByte("", 8);
+
+            Assert.Equal("ab", rb.ReadStringOfLength("text", 16, Encoding.UTF8));
+            Assert.Equal(24, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-8L)]
+        [InlineData(12L)]
+        [InlineData(24L)]
+        // (int) n wraps to 8 for this length.
+        [InlineData(0x100000008L)]
+        public void A_string_length_outside_the_buffer_fails_before_reading(long bitLength)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, (byte) 'a', (byte) 'b' });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.ReadStringOfLength("text", bitLength, Encoding.UTF8));
+            Assert.Contains("text", e.Message);
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Fact]
+        public void An_array_element_that_moved_the_position_back_fails_the_array()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02 });
+            rb.ReadByte("", 8);
+
+            Assert.Throws<ParseException>(() => rb.EnsureAdvanced(16, "items", 0));
+        }
+
+        [Fact]
+        public void An_array_element_that_read_a_bit_passes()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01 });
+            rb.ReadBit("");
+
+            rb.EnsureAdvanced(0, "items", 0);
+        }
+
+        [Fact]
         public void Bits_are_written_and_read_most_significant_first()
         {
             var wb = new WriteBuffer();

@@ -66,7 +66,9 @@ plc4c_return_code plc4c_spi_write_unsigned_bits_internal(
   if (buf == NULL) {
     return NULL_VALUE;
   }
-  if (buf->curPosByte + ((buf->curPosBit + num_bits) / 8) > (buf->length)) {
+  // Every bit has to fit, not only the whole bytes: a part of a byte at the end of a full
+  // buffer would go into the byte after it.
+  if ((((uint32_t) buf->curPosByte) * 8) + buf->curPosBit + num_bits > ((uint32_t) buf->length) * 8) {
     return OUT_OF_RANGE;
   }
 
@@ -190,6 +192,13 @@ plc4c_return_code plc4c_spi_write_unsigned_bits_internal(
       // of what doesn't fit into the last byte.
       num_bits_end_of_write_byte = 8 - num_write_bits_last_byte;
 
+      // A value that ends at a byte border has no part of an input byte left for the next output
+      // byte: the next input byte is the next output byte (write_bit_matrix has no row for 0 bits).
+      if ((num_bits > 0) && (num_write_bits_last_byte == 0)) {
+        value = plc4c_is_bigendian() ? value + 1 : value - 1;
+        continue;
+      }
+
       // Only if there are remaining bits, continue writing.
       if (num_bits > 0) {
         fragment =
@@ -275,6 +284,12 @@ plc4c_return_code plc4c_spi_write_get_bytes(plc4c_spi_write_buffer* buf,
 }
 
 plc4c_return_code plc4c_spi_write_bit(plc4c_spi_write_buffer* buf, bool value) {
+  if (buf == NULL) {
+    return NULL_VALUE;
+  }
+  if (buf->curPosByte >= buf->length) {
+    return OUT_OF_RANGE;
+  }
   // Only if the value is "true" will the content of the
   // buffer look any different.
   if (value) {
@@ -421,15 +436,18 @@ plc4c_return_code plc4c_spi_write_double(plc4c_spi_write_buffer* buf,
  * } */
 
 plc4c_return_code plc4c_spi_write_string(plc4c_spi_write_buffer* buf,
-                                         uint8_t num_bits, const char* encoding,
+                                         uint32_t num_bits, const char* encoding,
                                          const uint8_t* bytes) {
   // Right now we only support utf-8 and utf-16.
   if((strcmp(encoding,"UTF8") != 0) && (strcmp(encoding,"UTF16") != 0)) {
     return INVALID_ARGUMENT;
   }
   // Simply output the bytes to the buffer.
-  for(int i = 0; (i < (num_bits / 8)); i++) {
-    plc4c_spi_write_unsigned_byte(buf, 8, *((uint8_t*) bytes));
+  for(uint32_t i = 0; (i < (num_bits / 8)); i++) {
+    plc4c_return_code res = plc4c_spi_write_unsigned_byte(buf, 8, *((uint8_t*) bytes));
+    if (res != OK) {
+      return res;
+    }
     bytes++;
   }
   return OK;

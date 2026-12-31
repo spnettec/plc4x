@@ -250,15 +250,27 @@ if( tpduCode == 0x70 ) { /* COTPPacketTpduError */
   }
   {
     // Length array
-    uint8_t _parametersLength = (((headerLength) + (1))) - ((plc4c_spi_read_get_pos(readBuffer) - startPos));
-    uint8_t parametersEndPos = plc4c_spi_read_get_pos(readBuffer) + _parametersLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _parametersLength = (((headerLength) + (1))) - ((plc4c_spi_read_get_pos(readBuffer) - startPos));
+    if((_parametersLength < 0) || (_parametersLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(parameters);
+      return PARSE_ERROR;
+    }
+    uint32_t parametersEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _parametersLength;
     while(plc4c_spi_read_get_pos(readBuffer) < parametersEndPos) {
+      uint32_t _parametersPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_s7_read_write_cotp_parameter* _value = NULL;
       _res = plc4c_s7_read_write_cotp_parameter_parse(ctx, readBuffer, (((headerLength) + (1))) - ((plc4c_spi_read_get_pos(readBuffer) - startPos)), (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(parameters, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _parametersPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->parameters = parameters;
@@ -409,9 +421,10 @@ plc4c_return_code plc4c_s7_read_write_cotp_packet_serialize(plc4x_spi_context ct
   }
 
   // Array field (parameters)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->parameters);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->parameters);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_cotp_parameter* _value = (plc4c_s7_read_write_cotp_parameter*) plc4c_utils_list_get_value(_message->parameters, curItem);
       _res = plc4c_s7_read_write_cotp_parameter_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -528,8 +541,8 @@ uint16_t plc4c_s7_read_write_cotp_packet_length_in_bits(plc4x_spi_context ctx, p
 
   // Array field
   if(_message->parameters != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->parameters);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->parameters);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->parameters, curItem);
       lengthInBits += plc4c_s7_read_write_cotp_parameter_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_cotp_parameter*) curElement);
     }

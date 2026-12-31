@@ -59,6 +59,11 @@ type Connection struct {
 
 	wg sync.WaitGroup // use to track spawned go routines
 
+	// setupDone is closed when the setup Connect left running in the background ends, with its
+	// error in setupErr; nil when Connect ran the setup itself.
+	setupDone chan struct{}
+	setupErr  error
+
 	log      zerolog.Logger
 	_options []options.WithOption // Used to pass them downstream
 }
@@ -134,10 +139,14 @@ func (c *Connection) Connect(ctx context.Context) error {
 		// The caller's ctx is canceled as soon as GetConnection returns - the
 		// background handshake must not inherit that cancellation (GH-954).
 		setupCtx := context.WithoutCancel(ctx)
+		setupDone := make(chan struct{})
+		c.setupDone = setupDone
 		c.wg.Go(func() {
+			defer close(setupDone)
 			setupCtx, cancel := utils.WithNamedTimeout(setupCtx, "eip setup timeout", 10*time.Second)
 			defer cancel()
 			if err := c.setupConnection(setupCtx); err != nil {
+				c.setupErr = err
 				c.log.Error().Err(err).Msg("error during setup connection")
 			}
 		})
@@ -147,13 +156,32 @@ func (c *Connection) Connect(ctx context.Context) error {
 		return nil
 	}
 
-	if err := c.setupConnection(ctx); err != nil {
+	// plc4j gives its connect handshake five request timeouts, and each of its requests one; a
+	// caller who brought a deadline of their own keeps it for the handshake as a whole.
+	setupCtx, cancelSetup := withRequestTimeout(ctx, 5*c.configuration.requestTimeout)
+	defer cancelSetup()
+	if err := c.setupConnection(setupCtx); err != nil {
 		if disconnectErr := c.messageCodec.Disconnect(); disconnectErr != nil {
 			c.log.Debug().Err(disconnectErr).Msg("error disconnecting after failed setup")
 		}
 		return errors.Wrap(err, "error during setup connection")
 	}
 	return nil
+}
+
+// AwaitSetupComplete waits for the setup Connect left running in the background, when the driver
+// was told not to await it (driver testsuite), and returns its error. It returns at once when
+// Connect ran the setup itself.
+func (c *Connection) AwaitSetupComplete(ctx context.Context) error {
+	if c.setupDone == nil {
+		return nil
+	}
+	select {
+	case <-c.setupDone:
+		return c.setupErr
+	case <-ctx.Done():
+		return errors.Wrap(context.Cause(ctx), "waiting for the connection setup")
+	}
 }
 
 func (c *Connection) Close() error {
@@ -248,7 +276,7 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 
 func (c *Connection) listServices(ctx context.Context) error {
 	c.log.Debug().Msg("Sending ListServices request")
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, "list_services",
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, "list_services",
 		readWriteModel.NewListServicesRequest(
 			EmptySessionHandle, uint32(readWriteModel.CIPStatus_Success), []byte(DefaultSenderContext), 0,
 		), func(message spi.Message) bool {
@@ -284,7 +312,7 @@ func (c *Connection) listServices(ctx context.Context) error {
 
 func (c *Connection) registerSession(ctx context.Context) error {
 	c.log.Debug().Msg("Sending RegisterSession request")
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, "register_session",
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, "register_session",
 		readWriteModel.NewEipConnectionRequest(
 			EmptySessionHandle, uint32(readWriteModel.CIPStatus_Success), []byte(DefaultSenderContext), 0,
 		), func(message spi.Message) bool {
@@ -396,7 +424,7 @@ func (c *Connection) checkClassObjectAttributes(ctx context.Context, classId rea
 
 // exchangeCipService sends an unconnected CIP request and digs the CIP service out of the reply.
 func (c *Connection) exchangeCipService(ctx context.Context, name string, request readWriteModel.EipPacket) (readWriteModel.CipService, error) {
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, name, request,
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, name, request,
 		func(message spi.Message) bool {
 			_, ok := message.(readWriteModel.CipRRData)
 			return ok
@@ -438,7 +466,7 @@ func (c *Connection) openConnectionManager(ctx context.Context) error {
 			)),
 		},
 	)
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, "forward_open", forwardOpen,
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, "forward_open", forwardOpen,
 		func(message spi.Message) bool {
 			_, ok := message.(readWriteModel.CipRRData)
 			return ok

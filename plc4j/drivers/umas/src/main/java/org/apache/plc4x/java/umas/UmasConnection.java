@@ -116,6 +116,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
@@ -123,6 +124,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * UMAS connection. Direct port of the legacy {@code UmasProtocolLogic} +
@@ -189,6 +191,51 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
     private final Map<Integer, Integer> dataTypeSizes = new ConcurrentHashMap<>();
     private final Map<String, Integer> symbolSizes = new ConcurrentHashMap<>();
 
+    /**
+     * Bounds of one data dictionary download. The datatype dictionary is read in one response of at
+     * most one frame (64 KiB), which can declare about 8000 types, and each type definition is
+     * another response of up to a frame: without a bound the device decides how many requests the
+     * download sends and how much of what they return it keeps, up to half a gigabyte of
+     * definitions and far more once parsed.
+     *
+     * @param typeDefinitions     how many type definitions one download requests, one request each.
+     * @param typeDefinitionBytes how many bytes of type definitions it keeps, all types together.
+     * @param typeMembers         how many struct members it keeps, all types together.
+     */
+    record DictionaryLimits(int typeDefinitions, int typeDefinitionBytes, int typeMembers) {
+    }
+
+    /**
+     * A project declares its own struct and array types in the hundreds to low thousands, each with
+     * tens of members, so these leave it a lot of room: 8192 type definitions, about every type one
+     * datatype dictionary response can declare, 16 MiB of definitions (2 KiB per type of 8192) and
+     * 262144 members. The types beyond them are left unresolved, which costs browse the members of
+     * those types and nothing else. The bounds of plc4go's UMAS driver.
+     */
+    static final DictionaryLimits DEFAULT_DICTIONARY_LIMITS = new DictionaryLimits(8192, 16 << 20, 1 << 18);
+
+    /** The bounds of a dictionary download. Tests lower them to keep their dictionaries small. */
+    DictionaryLimits dictionaryLimits = DEFAULT_DICTIONARY_LIMITS;
+
+    /**
+     * Held while the data dictionary is downloaded, so two browses that find none download it once
+     * and one download does not mix its types into another's.
+     */
+    private final ReentrantLock dictionaryLock = new ReentrantLock();
+
+    /** Set once a download has finished, cleared when one starts. */
+    private volatile boolean dictionaryLoaded;
+
+    /**
+     * How long one download may spend requesting type definitions, which is also how long a browse
+     * waits for another one's download: past it the remaining types are left unresolved, as past
+     * the {@link #dictionaryLimits}. Each request may take up to the request timeout, so without
+     * it a device answering every request just in time would hold the download, and every browse
+     * waiting for it, for hours. 128 request timeouts, and at least a minute, are far more than a
+     * project needs. Tests lower it.
+     */
+    long dictionaryDownloadTimeoutMs;
+
     /** Pending responses keyed by Modbus transaction ID. */
     private final Map<Integer, CompletableFuture<ModbusTcpADU>> pendingResponses = new ConcurrentHashMap<>();
 
@@ -199,6 +246,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         this.unitIdentifier = (short) configuration.getUnitIdentifier();
         this.requestTimeoutMs = configuration.getRequestTimeout();
         this.maxFrameSize = configuration.getMaxFrameSize();
+        this.dictionaryDownloadTimeoutMs = Math.max(60_000L, 128L * requestTimeoutMs);
     }
 
     @Override
@@ -431,7 +479,8 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
      * key in the tracker so the codec can resolve the response subtype, and
      * stores a pending future keyed by transaction ID.
      */
-    private CompletableFuture<UmasPDUItem> sendRequest(UmasPDUItem item, String stepName) {
+    // Package-private so tests can play the device.
+    CompletableFuture<UmasPDUItem> sendRequest(UmasPDUItem item, String stepName) {
         int transactionId = nextTransactionId();
         functionKeyTracker.trackRequest(transactionId, item.getUmasFunctionKey());
         UmasPDU pdu = new UmasPDU(item);
@@ -530,7 +579,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         }
         // Look up the symbolic path; a selection is never part of the symbol's name.
         String symbolicAddress =
-            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase();
+            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase(Locale.ROOT);
         Optional<UmasUnlocatedVariableReference> symbolOpt = Optional.ofNullable(symbolTable.get(symbolicAddress));
         if (symbolOpt.isEmpty()) {
             LOGGER.warn("Read tag '{}': symbol '{}' not found in symbol table", tagName, symbolicAddress);
@@ -574,7 +623,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         if (UmasDataType.isDefined((short) dataTypeId)
                 && UmasDataType.enumForValue((short) dataTypeId) == UmasDataType.STRING) {
             int stringSize = Optional.ofNullable(dataTypeSizes.get(dataTypeId))
-                .or(() -> Optional.ofNullable(symbolSizes.get(symbol.getValue().toLowerCase())))
+                .or(() -> Optional.ofNullable(symbolSizes.get(symbol.getValue().toLowerCase(Locale.ROOT))))
                 .orElse(DEFAULT_STRING_BUFFER_SIZE);
             return new VariableReadRequestReference(
                 (byte) 1, (byte) 1, symbol.getBlock(),
@@ -677,7 +726,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
             return PlcResponseCode.UNSUPPORTED;
         }
         String symbolicAddress =
-            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase();
+            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase(Locale.ROOT);
         Optional<UmasUnlocatedVariableReference> symbolOpt = Optional.ofNullable(symbolTable.get(symbolicAddress));
         if (symbolOpt.isEmpty()) {
             return PlcResponseCode.NOT_FOUND;
@@ -845,12 +894,16 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         return CompletableFuture.supplyAsync(() -> {
             Map<String, PlcResponseCode> responseCodes = new LinkedHashMap<>();
             Map<String, List<PlcBrowseItem>> values = new LinkedHashMap<>();
+            // Every query lists the whole symbol table, so it is listed once for the request and
+            // its budget covers the request, not each query.
+            List<PlcBrowseItem> allItems = null;
             for (String queryName : browseRequest.getQueryNames()) {
                 try {
-                    if (symbolTable.isEmpty()) {
-                        loadDataDictionary();
+                    ensureDataDictionary();
+                    if (allItems == null) {
+                        allItems = convertToBrowseItems(new ArrayList<>(symbolTable.values()));
                     }
-                    List<PlcBrowseItem> items = convertToBrowseItems(new ArrayList<>(symbolTable.values()));
+                    List<PlcBrowseItem> items = allItems;
                     if (interceptor != null) {
                         for (PlcBrowseItem item : items) {
                             interceptor.intercept(queryName, browseRequest.getQuery(queryName), item);
@@ -873,7 +926,49 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
      * Called during handshake so the symbol table is available for
      * read/write/browse immediately.
      */
-    private void loadDataDictionary() throws Exception {
+    void loadDataDictionary() throws Exception {
+        lockDictionary();
+        try {
+            downloadDataDictionary();
+        } finally {
+            dictionaryLock.unlock();
+        }
+    }
+
+    /**
+     * Downloads the data dictionary unless there is one, also when another caller downloaded it
+     * while this one waited.
+     */
+    void ensureDataDictionary() throws Exception {
+        if (dictionaryLoaded) {
+            return;
+        }
+        lockDictionary();
+        try {
+            if (!dictionaryLoaded) {
+                downloadDataDictionary();
+            }
+        } finally {
+            dictionaryLock.unlock();
+        }
+    }
+
+    /** Waits for another download for as long as one may take, see dictionaryDownloadTimeoutMs. */
+    private void lockDictionary() throws Exception {
+        if (!dictionaryLock.tryLock(dictionaryDownloadTimeoutMs + 2 * (requestTimeoutMs + 1000), TimeUnit.MILLISECONDS)) {
+            throw new PlcRuntimeException("Gave up waiting for another download of the data dictionary");
+        }
+    }
+
+    /**
+     * {@link #loadDataDictionary()} for a caller holding the dictionary lock. What an earlier
+     * download kept is forgotten first, and the dictionary counts as loaded once all of it is in,
+     * so a browse never lists a dictionary half downloaded and a failed download is tried again.
+     */
+    private void downloadDataDictionary() throws Exception {
+        dictionaryLoaded = false;
+        symbolTable.clear();
+        symbolSizes.clear();
         LOGGER.info("Loading data dictionary (types + symbols)...");
         List<UmasDatatypeReference> datatypeRefs = downloadDatatypeNames();
         LOGGER.info("Data dictionary: downloaded {} datatype references", datatypeRefs.size());
@@ -884,9 +979,10 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         LOGGER.info("Data dictionary: downloaded {} symbols", symbols.size());
 
         for (UmasUnlocatedVariableReference symbol : symbols) {
-            symbolTable.put(symbol.getValue().toLowerCase(), symbol);
+            symbolTable.put(symbol.getValue().toLowerCase(Locale.ROOT), symbol);
         }
         computeSymbolSizes();
+        dictionaryLoaded = true;
 
         LOGGER.info("Data dictionary loaded: {} symbols", symbolTable.size());
     }
@@ -908,7 +1004,33 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         return parsed.getRecords();
     }
 
+    /** What a type definition beyond the dictionary limits fails with. */
+    private static final class DictionaryLimitExceeded extends Exception {
+        DictionaryLimitExceeded(String message) {
+            super(message);
+        }
+    }
+
+    /** What one download has used of the dictionary limits. */
+    private static final class DictionaryDownload {
+        private final DictionaryLimits limits;
+        private int typeDefinitions;
+        private int typeDefinitionBytes;
+        private int typeMembers;
+
+        DictionaryDownload(DictionaryLimits limits) {
+            this.limits = limits;
+        }
+    }
+
     private void resolveCustomTypes(List<UmasDatatypeReference> datatypeRefs) throws Exception {
+        // The types an earlier download resolved belong to the dictionary it read, not this one.
+        dataTypeTable.clear();
+        dataTypeSizes.clear();
+        customTypeNames.clear();
+        customTypeFields.clear();
+        customTypeElementTypeIds.clear();
+        customTypeDimensions.clear();
         for (int i = 0; i < datatypeRefs.size(); i++) {
             UmasDatatypeReference ref = datatypeRefs.get(i);
             int typeId = CUSTOM_TYPE_THRESHOLD + i;
@@ -920,16 +1042,41 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
             // struct types where the size isn't derivable from UmasDataType alone.
             dataTypeSizes.put(typeId, ref.getDataSize());
         }
+        DictionaryDownload download = new DictionaryDownload(dictionaryLimits);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(dictionaryDownloadTimeoutMs);
         for (int i = 0; i < datatypeRefs.size(); i++) {
             UmasDatatypeReference ref = datatypeRefs.get(i);
             int typeId = CUSTOM_TYPE_THRESHOLD + i;
             if (ref.getClassIdentifier() != 0) {
-                resolveCustomType(typeId, ref);
+                if (System.nanoTime() - deadline >= 0) {
+                    LOGGER.warn("Leaving the remaining custom types unresolved, browsing lists them without "
+                        + "their members: resolving them took more than {} ms", dictionaryDownloadTimeoutMs);
+                    break;
+                }
+                try {
+                    resolveCustomType(typeId, ref, download);
+                } catch (DictionaryLimitExceeded e) {
+                    LOGGER.warn("Leaving the remaining custom types unresolved, browsing lists them without "
+                        + "their members: {} (limits: {} type definitions, {} bytes, {} members)",
+                        e.getMessage(), download.limits.typeDefinitions(), download.limits.typeDefinitionBytes(),
+                        download.limits.typeMembers());
+                    break;
+                }
             }
         }
     }
 
-    private void resolveCustomType(int typeIndex, UmasDatatypeReference ref) throws Exception {
+    /**
+     * Fetches the definition of one of the project's own types, and keeps it while the download
+     * stays within its limits; past them it fails with {@link DictionaryLimitExceeded}.
+     */
+    private void resolveCustomType(int typeIndex, UmasDatatypeReference ref, DictionaryDownload download)
+        throws Exception {
+        if (download.typeDefinitions >= download.limits.typeDefinitions()) {
+            throw new DictionaryLimitExceeded("ResolveType(" + ref.getValue() + "): more than "
+                + download.limits.typeDefinitions() + " type definitions");
+        }
+        download.typeDefinitions++;
         UmasPDUItem request = new UmasPDUReadUnlocatedVariableNamesRequest(
             pairingKey, RECORD_TYPE_DD02, (short) 0x03, hardwareId, typeIndex, 0, 0);
         UmasPDUItem responseItem = sendRequest(request, "ResolveType(" + ref.getValue() + ")")
@@ -942,6 +1089,11 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         if (block == null || block.length < 2) {
             return;
         }
+        if (block.length > download.limits.typeDefinitionBytes() - download.typeDefinitionBytes) {
+            throw new DictionaryLimitExceeded("ResolveType(" + ref.getValue() + "): more than "
+                + download.limits.typeDefinitionBytes() + " bytes of type definitions");
+        }
+        download.typeDefinitionBytes += block.length;
         int classId = block[0] & 0xFF;
         if (classId == 0x04) {
             ReadBuffer readBuffer = new ReadBufferByteBased(block, LITTLE_ENDIAN_OPTIONS);
@@ -953,6 +1105,11 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         } else {
             ReadBuffer readBuffer = new ReadBufferByteBased(block, LITTLE_ENDIAN_OPTIONS);
             UmasPDUReadUmasUDTDefinitionResponse udtResponse = UmasPDUReadUmasUDTDefinitionResponse.staticParse(readBuffer);
+            if (udtResponse.getRecords().size() > download.limits.typeMembers() - download.typeMembers) {
+                throw new DictionaryLimitExceeded("ResolveType(" + ref.getValue() + "): more than "
+                    + download.limits.typeMembers() + " struct members");
+            }
+            download.typeMembers += udtResponse.getRecords().size();
             customTypeNames.put(typeIndex, ref.getValue());
             customTypeFields.put(typeIndex, udtResponse.getRecords());
         }
@@ -976,12 +1133,24 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         return parsed.getRecords();
     }
 
+    /** Whether the last download listed a symbol of that name. For tests. */
+    boolean knowsSymbol(String name) {
+        return symbolTable.containsKey(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** How many of the project's own types the last download resolved. For tests. */
+    int resolvedCustomTypeCount() {
+        return customTypeNames.size();
+    }
+
     private List<PlcBrowseItem> convertToBrowseItems(List<UmasUnlocatedVariableReference> symbols) {
         List<PlcBrowseItem> items = new ArrayList<>(symbols.size());
+        // One builder for all symbols of the query, so its budget covers the whole result.
+        BrowseTreeBuilder builder = new BrowseTreeBuilder(customTypeFields, customTypeElementTypeIds, customTypeDimensions);
         for (UmasUnlocatedVariableReference symbol : symbols) {
-            items.add(new BrowseTreeBuilder(customTypeFields, customTypeElementTypeIds, customTypeDimensions)
-                .buildBrowseItem(symbol.getValue(), symbol.getDataType()));
+            items.add(builder.buildBrowseItem(symbol.getValue(), symbol.getDataType()));
         }
+        builder.logWarnings();
         return items;
     }
 
@@ -992,28 +1161,84 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
      * recursive: a type can name itself among its own fields, directly or round a longer loop, and
      * a walk that does not notice never returns. Separate from the connection so that walk can be
      * tested without one.</p>
+     *
+     * <p>A struct may also hold several members of the next struct type, level after level, so
+     * the members listed grow exponentially with the depth even though no type contains itself:
+     * eight levels of twenty members are 20^8 items from about 2 KB of dictionary. So one builder,
+     * used for all symbols of one browse query, lists members within a budget: listing a member
+     * costs {@link #COST_PER_MEMBER} plus the length of its name plus {@link #COST_PER_DIMENSION}
+     * for every array dimension it reports (an array type may declare 255), and the query lists
+     * members for at most {@link #MAX_BROWSE_COST} of that, about half a million members with
+     * short names, more than the largest projects declare. The symbols themselves are always
+     * listed. Members are listed {@link #MAX_TYPE_NESTING_DEPTH} levels deep at most. These are
+     * the bounds of plc4go's UMAS and ADS browsers.</p>
      */
     static final class BrowseTreeBuilder {
+
+        static final int MAX_TYPE_NESTING_DEPTH = 16;
+        static final int COST_PER_MEMBER = 1024;
+        static final int COST_PER_DIMENSION = 64;
+        static final int MAX_BROWSE_COST = 512 << 20;
 
         private final Map<Integer, List<UmasUDTDefinition>> customTypeFields;
         private final Map<Integer, Integer> customTypeElementTypeIds;
         private final Map<Integer, List<UmasArrayDimension>> customTypeDimensions;
+        private final int maxBrowseCost;
+
+        /** What is left of the budget, and whether members were left out because it ran out. */
+        private int left;
+        private boolean exhausted;
+        /** Whether a struct containing itself was listed without its members. */
+        private boolean selfContaining;
 
         BrowseTreeBuilder(Map<Integer, List<UmasUDTDefinition>> customTypeFields,
                           Map<Integer, Integer> customTypeElementTypeIds,
                           Map<Integer, List<UmasArrayDimension>> customTypeDimensions) {
+            this(customTypeFields, customTypeElementTypeIds, customTypeDimensions, MAX_BROWSE_COST);
+        }
+
+        /** Tests lower the budget to keep their dictionaries small. */
+        BrowseTreeBuilder(Map<Integer, List<UmasUDTDefinition>> customTypeFields,
+                          Map<Integer, Integer> customTypeElementTypeIds,
+                          Map<Integer, List<UmasArrayDimension>> customTypeDimensions,
+                          int maxBrowseCost) {
             this.customTypeFields = customTypeFields;
             this.customTypeElementTypeIds = customTypeElementTypeIds;
             this.customTypeDimensions = customTypeDimensions;
+            this.maxBrowseCost = maxBrowseCost;
+            this.left = maxBrowseCost;
         }
 
         PlcBrowseItem buildBrowseItem(String name, int dataTypeId) {
-            return buildBrowseItem(name, dataTypeId, new LinkedHashSet<>());
+            return buildBrowseItem(name, dataTypeId, 0, new LinkedHashSet<>());
+        }
+
+        /** Whether members were left out because the budget ran out. */
+        boolean isExhausted() {
+            return exhausted;
+        }
+
+        /** Whether a struct that contains itself was listed without its members. */
+        boolean foundSelfContainingType() {
+            return selfContaining;
+        }
+
+        /** Logs, once for everything this builder listed, what it left out. */
+        void logWarnings() {
+            if (exhausted) {
+                LOGGER.warn("The browse result lists only the first members: listing more would take "
+                    + "more than {} bytes", maxBrowseCost);
+            }
+            if (selfContaining) {
+                LOGGER.warn("The data dictionary has a struct which contains itself: it is listed "
+                    + "without its members where it does");
+            }
         }
 
         /**
          * Builds one browse item, and the items for whatever it contains.
          *
+         * @param depth     how many members deep this item is.
          * @param expanding the type ids already being expanded on the way to this one. The data
          *                  dictionary comes from the device, so a type can name itself among its own
          *                  fields - directly or round a longer loop - and expanding that has no end.
@@ -1021,7 +1246,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
          *                  appearing in two different branches is ordinary and only its appearance
          *                  inside its own expansion is a cycle.
          */
-            PlcBrowseItem buildBrowseItem(String name, int dataTypeId, Set<Integer> expanding) {
+        PlcBrowseItem buildBrowseItem(String name, int dataTypeId, int depth, Set<Integer> expanding) {
             PlcValueType plcValueType;
             List<ArrayInfo> arrayInfo = Collections.emptyList();
             Map<String, PlcBrowseItem> children = Collections.emptyMap();
@@ -1030,10 +1255,10 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
             if (elementTypeId.isPresent()) {
                 plcValueType = resolveValueType(elementTypeId.get(), new LinkedHashSet<>());
                 arrayInfo = buildArrayInfo(dataTypeId);
-                children = buildStructChildren(elementTypeId.get(), expanding);
+                children = buildStructChildren(elementTypeId.get(), depth, expanding);
             } else if (customTypeFields.containsKey(dataTypeId)) {
                 plcValueType = PlcValueType.Struct;
-                children = buildStructChildren(dataTypeId, expanding);
+                children = buildStructChildren(dataTypeId, depth, expanding);
             } else {
                 plcValueType = mapToPlcValueType(dataTypeId);
             }
@@ -1077,24 +1302,38 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
             return result;
         }
 
-            Map<String, PlcBrowseItem> buildStructChildren(int typeId, Set<Integer> expanding) {
+        /**
+         * The members of a struct type, for an item {@code depth} members deep. A type which is not
+         * a struct has none; so has a struct whose members are already being listed further up the
+         * path, and one nested too deeply. Members beyond the budget are left out.
+         */
+        Map<String, PlcBrowseItem> buildStructChildren(int typeId, int depth, Set<Integer> expanding) {
             List<UmasUDTDefinition> fields = customTypeFields.get(typeId);
-            if (fields == null || fields.isEmpty()) {
+            if (fields == null || fields.isEmpty() || depth >= MAX_TYPE_NESTING_DEPTH) {
                 return Collections.emptyMap();
             }
             if (!expanding.add(typeId)) {
                 // This type is already being expanded further up the same path, so expanding it again
                 // would go on for as long as the stack lasted. The item stays in the browse without
                 // its children rather than the browse failing.
-                LOGGER.warn("Data dictionary type {} contains itself; listing it without its fields",
-                    typeId);
+                selfContaining = true;
                 return Collections.emptyMap();
             }
             try {
                 Map<String, PlcBrowseItem> children = new LinkedHashMap<>();
                 for (UmasUDTDefinition field : fields) {
-                    children.put(field.getValue(),
-                        buildBrowseItem(field.getValue(), field.getDataType(), expanding));
+                    String name = field.getValue();
+                    long cost = COST_PER_MEMBER + (name == null ? 0 : name.length());
+                    if (customTypeElementTypeIds.containsKey(field.getDataType())) {
+                        List<UmasArrayDimension> dims = customTypeDimensions.get(field.getDataType());
+                        cost += (long) COST_PER_DIMENSION * (dims == null ? 0 : dims.size());
+                    }
+                    if (cost > left) {
+                        exhausted = true;
+                        break;
+                    }
+                    left -= (int) cost;
+                    children.put(name, buildBrowseItem(name, field.getDataType(), depth + 1, expanding));
                 }
                 return children;
             } finally {

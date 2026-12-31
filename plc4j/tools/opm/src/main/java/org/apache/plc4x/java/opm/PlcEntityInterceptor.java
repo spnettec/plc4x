@@ -25,6 +25,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.plc4x.java.api.PlcConnection;
 import org.apache.plc4x.java.api.PlcConnectionFactory;
 import org.apache.plc4x.java.api.exceptions.PlcConnectionException;
+import org.apache.plc4x.java.api.exceptions.PlcInvalidTagException;
 import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.api.messages.*;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
@@ -48,6 +49,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -70,6 +72,9 @@ public class PlcEntityInterceptor {
 
     private static final Configuration CONF = new SystemConfiguration();
     private static final long READ_TIMEOUT = CONF.getLong("org.apache.plc4x.java.opm.entity_manager.read_timeout", 1_000);
+
+    private static final String READ_REJECTED_MESSAGE = "Unable to read specified tag '%s', response code was '%s'";
+    private static final String WRITE_REJECTED_MESSAGE = "Unable to write specified tag '%s', response code was '%s'";
 
     private PlcEntityInterceptor() {
         throw new UnsupportedOperationException("This class is not to be instantiated");
@@ -222,6 +227,7 @@ public class PlcEntityInterceptor {
                 OpmUtils.getOrResolveAddress(registry, field.getAnnotation(PlcTag.class).value());
             }
         }
+        List<String> rejected = new ArrayList<>();
         try (PlcConnection connection = connectionFactory.getConnection(address)) {
             // Catch the exception, if no reader present (see below)
             // Build the query
@@ -243,23 +249,54 @@ public class PlcEntityInterceptor {
 
             PlcReadResponse response = getPlcReadResponse(request);
 
-            // Fill all requested tags
-            for (String fieldName : response.getTagNames()) {
-                // Fill into Cache
-                lastFetched.put(fieldName, Instant.now());
-
-                LOGGER.trace("Value for tag {}  is {}", fieldName, response.getObject(fieldName));
-                String clazzFieldName = StringUtils.substringAfterLast(fieldName, ".");
+            // Only a tag the device answered OK is filled and counts as fetched. A tag without a
+            // response code (missing from the response) was not answered either.
+            for (String tagName : request.getTagNames()) {
+                PlcResponseCode responseCode = getResponseCode(response, tagName);
+                if (responseCode == null) {
+                    rejected.add(String.format("Unable to read specified tag '%s', the response has no response code for it", tagName));
+                    continue;
+                }
+                if (responseCode != PlcResponseCode.OK) {
+                    rejected.add(String.format(READ_REJECTED_MESSAGE, tagName, responseCode));
+                    continue;
+                }
+                LOGGER.trace("Value for tag {}  is {}", tagName, response.getObject(tagName));
+                String clazzFieldName = StringUtils.substringAfterLast(tagName, ".");
                 try {
-                    setField(entityClass, proxy, response, clazzFieldName, fieldName);
+                    setField(entityClass, proxy, response, clazzFieldName, tagName);
                 } catch (NoSuchFieldException | IllegalAccessException e) {
                     throw new PlcRuntimeException(e);
+                } catch (PlcRuntimeException e) {
+                    // The value does not fit the field, e.g. a string of two characters for a char field
+                    String reason = e.getCause() instanceof ClassCastException ? e.getCause().getMessage() : e.getMessage();
+                    rejected.add(String.format("Unable to assign tag '%s': %s", tagName, reason));
+                    continue;
                 }
+                // Fill into Cache
+                lastFetched.put(tagName, Instant.now());
             }
         } catch (PlcConnectionException e) {
             throw new OPMException("Problem during processing", e);
         } catch (Exception e) {
             throw new OPMException("Unexpected error during processing", e);
+        }
+        // Thrown after all tags were looked at, so the ones the device answered are filled and
+        // cached, and outside the try, so it is not wrapped as an unexpected error.
+        if (!rejected.isEmpty()) {
+            throw new OPMException(String.join("; ", rejected));
+        }
+    }
+
+    /**
+     * The response code of a tag, or null if the response has none for it (a read response
+     * throws for a tag it does not contain).
+     */
+    private static PlcResponseCode getResponseCode(PlcReadResponse response, String tagName) {
+        try {
+            return response.getResponseCode(tagName);
+        } catch (PlcInvalidTagException e) {
+            return null;
         }
     }
 
@@ -278,6 +315,7 @@ public class PlcEntityInterceptor {
                 OpmUtils.getOrResolveAddress(registry, field.getAnnotation(PlcTag.class).value());
             }
         }
+        List<String> rejected = new ArrayList<>();
         try (PlcConnection connection = connectionFactory.getConnection(address)) {
             // Catch the exception, if no reader present (see below)
             // Build the query
@@ -300,15 +338,28 @@ public class PlcEntityInterceptor {
 
             PlcWriteResponse response = getPlcWriteResponse(request);
 
-            // Fill all requested tags
-            for (String fieldName : response.getTagNames()) {
-                // Fill into Cache
-                lastWritten.put(fieldName, Instant.now());
+            // Only a tag the device confirmed counts as written. A tag without a response code
+            // (missing from the response) was not confirmed either.
+            for (String tagName : request.getTagNames()) {
+                PlcResponseCode responseCode = response.getResponseCode(tagName);
+                if (responseCode == PlcResponseCode.OK) {
+                    lastWritten.put(tagName, Instant.now());
+                } else if (responseCode == null) {
+                    rejected.add(String.format("Unable to write specified tag '%s', the response has no response code for it", tagName));
+                } else {
+                    rejected.add(String.format(WRITE_REJECTED_MESSAGE, tagName, responseCode));
+                }
             }
         } catch (PlcConnectionException e) {
             throw new OPMException("Problem during processing", e);
         } catch (Exception e) {
             throw new OPMException("Unexpected error during processing", e);
+        }
+        // Thrown after all tags were looked at, so the ones the device accepted are cached, and
+        // outside the try, so it is not wrapped as an unexpected error. The accepted tags stay
+        // written: a retry of the whole entity writes them again.
+        if (!rejected.isEmpty()) {
+            throw new OPMException(String.join("; ", rejected));
         }
     }
 
@@ -354,7 +405,7 @@ public class PlcEntityInterceptor {
                                                   String address, AliasRegistry registry, Map<String, Instant> lastFetched) throws OPMException {
         String s = m.getName().substring(prefixLength);
         // First char to lower
-        String variable = s.substring(0, 1).toLowerCase().concat(s.substring(1));
+        String variable = s.substring(0, 1).toLowerCase(Locale.ROOT).concat(s.substring(1));
         LOGGER.trace("Looking for tag with name {} after invocation of getter {}", variable, m.getName());
         PlcTag annotation;
         Field field;
@@ -381,13 +432,13 @@ public class PlcEntityInterceptor {
 
             PlcReadResponse response = getPlcReadResponse(request);
 
-            // Fill into Cache
-            lastFetched.put(field.getName(), Instant.now());
-
             Object value = getTyped(m.getReturnType(), m.getGenericReturnType(), response, fqn);
             setForField(field, proxy, value);
+
+            // Fill into Cache, under the key needsToBeSynced looks up, and only once the value is set
+            lastFetched.put(fqn, Instant.now());
         } catch (ClassCastException e) {
-            throw new OPMException("Unable to return response as suitable type", e);
+            throw new OPMException(String.format("Unable to return response of tag '%s' as suitable type: %s", fqn, e.getMessage()), e);
         } catch (Exception e) {
             throw new OPMException("Problem during processing", e);
         }
@@ -406,7 +457,7 @@ public class PlcEntityInterceptor {
                                             String address, AliasRegistry registry, Map<String, Instant> lastFetched, Object object) throws OPMException {
         String s = m.getName().substring(3);
         // First char to lower
-        String variable = s.substring(0, 1).toLowerCase().concat(s.substring(1));
+        String variable = s.substring(0, 1).toLowerCase(Locale.ROOT).concat(s.substring(1));
         LOGGER.trace("Looking for tag with name {} after invokation of getter {}", variable, m.getName());
         PlcTag annotation;
         Field field;
@@ -433,15 +484,14 @@ public class PlcEntityInterceptor {
 
             PlcWriteResponse response = getPlcWriteResponse(request);
 
-            // Fill into Cache
-            lastFetched.put(field.getName(), Instant.now());
-
             LOGGER.debug("getTyped clazz: {}, response: {}, tagName: {}", m.getParameters()[0].getType(), response, fqn);
             if (response.getResponseCode(fqn) != PlcResponseCode.OK) {
-                throw new PlcRuntimeException(String.format("Unable to read specified tag '%s', response code was '%s'",
-                    fqn, response.getResponseCode(fqn)));
+                throw new PlcRuntimeException(String.format(WRITE_REJECTED_MESSAGE, fqn, response.getResponseCode(fqn)));
             }
             callable.call();
+            // The field now holds what the device accepted: fill into Cache, under the key
+            // needsToBeSynced looks up
+            lastFetched.put(fqn, Instant.now());
             return null;
         } catch (ClassCastException e) {
             throw new OPMException("Unable to return response as suitable type", e);
@@ -536,6 +586,8 @@ public class PlcEntityInterceptor {
             return response.getAllBigDecimals(sourceFieldName);
         } else if (elementType == String.class) {
             return response.getAllStrings(sourceFieldName);
+        } else if (elementType == char.class || elementType == Character.class) {
+            return response.getAllStrings(sourceFieldName).stream().map(PlcEntityInterceptor::toChar).toList();
         } else if (elementType == LocalTime.class) {
             return response.getAllTimes(sourceFieldName);
         } else if (elementType == LocalDate.class) {
@@ -564,7 +616,7 @@ public class PlcEntityInterceptor {
     static Object getTyped(Class<?> clazz, Type genericType, PlcReadResponse response, String sourceFieldName) {
         LOGGER.debug("getTyped clazz: {}, response: {}, tagName: {}", clazz, response, sourceFieldName);
         if (response.getResponseCode(sourceFieldName) != PlcResponseCode.OK) {
-            throw new PlcRuntimeException(String.format("Unable to read specified tag '%s', response code was '%s'",
+            throw new PlcRuntimeException(String.format(READ_REJECTED_MESSAGE,
                 sourceFieldName, response.getResponseCode(sourceFieldName)));
         }
         // A tag reading several values (e.g. "input-register:1:UINT[2]") has to be assigned to an
@@ -587,6 +639,12 @@ public class PlcEntityInterceptor {
                 return response.getInteger(sourceFieldName);
             } else if (clazz == long.class) {
                 return response.getLong(sourceFieldName);
+            } else if (clazz == float.class) {
+                return response.getFloat(sourceFieldName);
+            } else if (clazz == double.class) {
+                return response.getDouble(sourceFieldName);
+            } else if (clazz == char.class) {
+                return toChar(response.getString(sourceFieldName));
             }
         }
 
@@ -610,6 +668,8 @@ public class PlcEntityInterceptor {
             return response.getBigDecimal(sourceFieldName);
         } else if (clazz == String.class) {
             return response.getString(sourceFieldName);
+        } else if (clazz == Character.class) {
+            return toChar(response.getString(sourceFieldName));
         } else if (clazz == LocalTime.class) {
             return response.getTime(sourceFieldName);
         } else if (clazz == LocalDate.class) {
@@ -626,6 +686,23 @@ public class PlcEntityInterceptor {
 
         // If nothing matched, throw
         throw new ClassCastException("Unable to return response item " + responseObject + "(" + responseObject.getClass() + ") as instance of " + clazz);
+    }
+
+    /**
+     * A CHAR or WCHAR value comes as a String of one character. A value of any other length does
+     * not fit a char field: it is neither cut nor padded.
+     *
+     * @throws ClassCastException if the value is not exactly one character
+     */
+    private static char toChar(String value) {
+        if (value == null) {
+            throw new ClassCastException("the tag has no value, a char takes exactly one character");
+        }
+        if (value.length() != 1) {
+            throw new ClassCastException(String.format("the value '%s' has %d characters, a char takes exactly one",
+                value, value.length()));
+        }
+        return value.charAt(0);
     }
 
     /**

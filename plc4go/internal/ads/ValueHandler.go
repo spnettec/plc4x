@@ -38,6 +38,10 @@ type ValueHandler struct {
 
 	driverContext *DriverContext
 	tagHandler    TagHandler
+	// resolveTag resolves a tag as a read or a write of it does: a symbolic address to the
+	// element, range or member it names, a direct address to the type it names and its selection.
+	// The connection sets it; a value handler made without one cannot resolve a symbolic address.
+	resolveTag func(tag apiModel.PlcTag) (*model.DirectPlcTag, error)
 }
 
 func NewValueHandler(_options ...options.WithOption) ValueHandler {
@@ -59,48 +63,98 @@ func (t ValueHandler) NewPlcValue(tag apiModel.PlcTag, value any) (apiValues.Plc
 }
 
 func (t ValueHandler) parseType(tag apiModel.PlcTag, value any) (apiValues.PlcValue, error) {
-	// Resolve the symbolic tag to a direct tag, that has all the important information.
-	var directTag model.DirectPlcTag
-	switch tag.(type) {
-	case model.SymbolicPlcTag:
-		symbolicTag := tag.(model.SymbolicPlcTag)
-		directTagPointer, err := t.driverContext.getDirectTagForSymbolTag(symbolicTag)
+	if t.resolveTag != nil {
+		directTag, err := t.resolveTag(tag)
 		if err != nil {
-			return nil, fmt.Errorf("couldn't resolve address %s to a valid tag on the PLC", symbolicTag.SymbolicAddress)
+			return nil, errors.Wrapf(err, "couldn't resolve address %s to a valid tag on the PLC", tag.GetAddressString())
 		}
-		directTag = *directTagPointer
-	case model.DirectPlcTag:
-		directTag = tag.(model.DirectPlcTag)
+		// A selection leaves the type of one element in DataType, and the shape it selected beside it.
+		if directTag.SelectedSizeInBytes > 0 && len(directTag.SelectedArrayInfo) > 0 {
+			return t.adsParseElements(directTag.DataType, directTag.SelectedArrayInfo, value)
+		}
+		return t.AdsParseType(directTag.DataType, directTag.DataType.GetArrayInfo(), value)
 	}
 
+	// Without a connection only a direct address can be resolved, to a primitive.
+	var directTag model.DirectPlcTag
+	switch typedTag := tag.(type) {
+	case model.SymbolicPlcTag:
+		return nil, fmt.Errorf("couldn't resolve address %s without a connection", typedTag.SymbolicAddress)
+	case *model.SymbolicPlcTag:
+		return nil, fmt.Errorf("couldn't resolve address %s without a connection", typedTag.SymbolicAddress)
+	case model.DirectPlcTag:
+		directTag = typedTag
+	case *model.DirectPlcTag:
+		directTag = *typedTag
+	default:
+		return nil, fmt.Errorf("unsupported tag type %T", tag)
+	}
+
+	if directTag.DataType == nil {
+		typeName := directTag.ValueType.String()
+		if directTag.DataTypeName != "" {
+			typeName = directTag.DataTypeName
+		} else if (directTag.ValueType == apiValues.STRING || directTag.ValueType == apiValues.WSTRING) && directTag.StringLength > 0 {
+			typeName = fmt.Sprintf("%s(%d)", typeName, directTag.StringLength)
+		}
+		if t.driverContext != nil {
+			if dataType, ok := t.driverContext.lookupDataType(typeName); ok {
+				directTag.DataType = dataType
+			}
+		}
+		if directTag.DataType == nil {
+			directTag.DataType = SynthesizePrimitiveType(typeName)
+		}
+		if directTag.DataType == nil {
+			return nil, fmt.Errorf("no entry for data type %s in the data type table", typeName)
+		}
+	}
+
+	// A direct address names the type of one element; its selection, if any, is the shape.
+	var arrayInfo []readWriteModel.AdsDataTypeArrayInfo
+	for _, dim := range directTag.GetArrayInfo() {
+		arrayInfo = append(arrayInfo, readWriteModel.NewAdsDataTypeArrayInfo(uint32(dim.GetLowerBound()), dim.GetSize()))
+	}
+	if len(arrayInfo) > 0 {
+		return t.adsParseElements(directTag.DataType, arrayInfo, value)
+	}
 	return t.AdsParseType(directTag.DataType, directTag.DataType.GetArrayInfo(), value)
 }
 
+// AdsParseType makes a value of the given type: of an array type when arrayInfo is its shape, of
+// any other type when it is empty.
 func (t ValueHandler) AdsParseType(datatype readWriteModel.AdsDataTypeTableEntry, arrayInfo []readWriteModel.AdsDataTypeArrayInfo, value any) (apiValues.PlcValue, error) {
-	// Do the normal resolution.
-	if (arrayInfo != nil) && (len(arrayInfo) > 0) {
-		return t.AdsParseListType(datatype, arrayInfo, value)
-	} else if datatype.GetNumChildren() > 0 {
+	if len(arrayInfo) > 0 {
+		// The elements are of the type the array names, not of the array type itself.
+		itemType, err := t.driverContext.arrayItemType(datatype)
+		if err != nil {
+			return nil, err
+		}
+		return t.adsParseElements(itemType, arrayInfo, value)
+	}
+	// An enum, alias or subrange is made as the type it names: a struct alias as the struct.
+	datatype = t.driverContext.underlyingType(datatype)
+	if len(datatype.GetArrayInfo()) > 0 {
+		return t.AdsParseType(datatype, datatype.GetArrayInfo(), value)
+	}
+	if datatype.GetNumChildren() > 0 {
 		return t.AdsParseStructType(datatype, value)
 	}
 	return t.AdsParseSimpleType(datatype, value)
 }
 
+// AdsParseListType makes a list of elements of an array type, in the given shape.
 func (t ValueHandler) AdsParseListType(dataType readWriteModel.AdsDataTypeTableEntry, arrayInfo []readWriteModel.AdsDataTypeArrayInfo, value any) (apiValues.PlcValue, error) {
-	// We've reached the end of the recursion.
-	if len(arrayInfo) == 0 {
-		return t.AdsParseType(dataType, arrayInfo, value)
-	}
+	return t.AdsParseType(dataType, arrayInfo, value)
+}
 
-	s := reflect.ValueOf(value)
-	if s.Kind() != reflect.Slice {
-		return nil, errors.New("couldn't cast value to []any")
+// adsParseElements makes a list of the given shape whose innermost values are each one element of
+// itemType - itself a list where itemType is an array type, as a read decodes it.
+func (t ValueHandler) adsParseElements(itemType readWriteModel.AdsDataTypeTableEntry, arrayInfo []readWriteModel.AdsDataTypeArrayInfo, value any) (apiValues.PlcValue, error) {
+	curValues, err := listItems(value)
+	if err != nil {
+		return nil, err
 	}
-	curValues := make([]any, s.Len())
-	for i := 0; i < s.Len(); i++ {
-		curValues[i] = s.Index(i).Interface()
-	}
-
 	curArrayInfo := arrayInfo[0]
 	restArrayInfo := arrayInfo[1:]
 
@@ -111,10 +165,14 @@ func (t ValueHandler) AdsParseListType(dataType readWriteModel.AdsDataTypeTableE
 	}
 
 	// Actually convert the current array info level.
-	var plcValues []apiValues.PlcValue
-	for i := uint32(0); i < curArrayInfo.GetNumElements(); i++ {
-		curValue := curValues[i]
-		plcValue, err := t.AdsParseListType(dataType, restArrayInfo, curValue)
+	plcValues := make([]apiValues.PlcValue, 0, len(curValues))
+	for _, curValue := range curValues {
+		var plcValue apiValues.PlcValue
+		if len(restArrayInfo) > 0 {
+			plcValue, err = t.adsParseElements(itemType, restArrayInfo, curValue)
+		} else {
+			plcValue, err = t.AdsParseType(itemType, itemType.GetArrayInfo(), curValue)
+		}
 		if err != nil {
 			return nil, errors.New("error parsing PlcValue: " + err.Error())
 		}
@@ -122,6 +180,29 @@ func (t ValueHandler) AdsParseListType(dataType readWriteModel.AdsDataTypeTableE
 	}
 
 	return spiValues.NewPlcList(plcValues), nil
+}
+
+// listItems are the items of a list given as a slice or as a list value.
+func listItems(value any) ([]any, error) {
+	if plcValue, ok := value.(apiValues.PlcValue); ok {
+		if !plcValue.IsList() {
+			return nil, errors.Errorf("expecting a list, not a %s", plcValue.GetPlcValueType())
+		}
+		var items []any
+		for _, item := range plcValue.GetList() {
+			items = append(items, item)
+		}
+		return items, nil
+	}
+	s := reflect.ValueOf(value)
+	if s.Kind() != reflect.Slice {
+		return nil, errors.New("couldn't cast value to []any")
+	}
+	items := make([]any, s.Len())
+	for i := 0; i < s.Len(); i++ {
+		items[i] = s.Index(i).Interface()
+	}
+	return items, nil
 }
 
 func (t ValueHandler) AdsParseStructType(dataType readWriteModel.AdsDataTypeTableEntry, value any) (apiValues.PlcValue, error) {
@@ -175,11 +256,19 @@ func (t ValueHandler) AdsParseStructType(dataType readWriteModel.AdsDataTypeTabl
 		return spiValues.NewPlcStruct(parsedValues), nil
 	}
 
-	return nil, nil
+	return nil, errors.Errorf("expecting a struct of type %s", dataType.GetMainName())
 }
 
 func (t ValueHandler) AdsParseSimpleType(dataType readWriteModel.AdsDataTypeTableEntry, value any) (apiValues.PlcValue, error) {
 	// Get the PlcValue type for this ads-datatype.
-	plcValueType := t.driverContext.getDataTypeForDataTypeTableEntry(dataType)
+	var plcValueType apiValues.PlcValueType
+	if t.driverContext != nil {
+		plcValueType = t.driverContext.getDataTypeForDataTypeTableEntry(dataType)
+	} else {
+		var ok bool
+		if plcValueType, ok = apiValues.PlcValueTypeByName(dataType.GetMainName()); !ok {
+			plcValueType = apiValues.NULL
+		}
+	}
 	return t.NewPlcValueFromType(plcValueType, value)
 }

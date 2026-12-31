@@ -384,7 +384,7 @@ plc4c_data *plc4c_data_create_char_data(char s) {
 
 plc4c_data *plc4c_data_create_wchar_data(wchar_t s) {
   plc4c_data *data = malloc(sizeof(plc4c_data));
-  data->data_type = PLC4C_CHAR;
+  data->data_type = PLC4C_WCHAR;
   data->size = 2;
   data->data.wchar_value = s;
   data->custom_destroy = NULL;
@@ -595,7 +595,8 @@ void plc4c_data_destroy(plc4c_data *data) {
         break;
       case PLC4C_LIST:
         plc4c_utils_list_delete_elements(data->data.list_value, list_data_rm);
-        // free(&data->data.list_value);
+        free(data->data.list_value);
+        break;
       default:
         break;
     }

@@ -21,8 +21,8 @@ package org.apache.plc4x.java.ads.resolution;
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeArrayInfo;
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
 import org.apache.plc4x.java.ads.readwrite.DataItem;
-import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.ads.readwrite.utils.StaticHelper;
+import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.api.types.PlcValueType;
 import org.apache.plc4x.java.api.value.PlcValue;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
@@ -30,6 +30,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.values.PlcList;
 import org.apache.plc4x.java.spi.values.PlcStruct;
 
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -37,10 +38,22 @@ import java.util.Map;
  * Mirror of {@link ValueDecoder}: walks a {@link PlcValue} guided by a
  * {@link ResolvedAdsTag} (and the data type table) and emits bytes in the layout the PLC
  * expects.
+ *
+ * <p>The sizes, offsets and string lengths the encoder pads to come from the data type table the
+ * device uploads. Each is checked before anything is allocated for it: a member has to lie within
+ * its struct, padding within the buffer, and a string's length within what a value can hold.</p>
  */
 public final class ValueEncoder {
 
+    /** The most a value may take: one AMS/TCP frame. */
+    public static final int MAX_VALUE_SIZE = AdsTypeResolution.MAX_VALUE_SIZE;
+
+    /** The offset of a struct member that has no place in the struct's memory, such as a property. */
+    private static final long NOT_STORED_IN_THE_STRUCT = 0xFFFFFFFFL;
+
     private final Map<String, AdsDataTypeTableEntry> dataTypeTable;
+    /** The enums, aliases and subranges this encoder followed, so each chain is walked once. */
+    private final Map<AdsDataTypeTableEntry, AdsDataTypeTableEntry> resolved = new IdentityHashMap<>();
 
     public ValueEncoder(Map<String, AdsDataTypeTableEntry> dataTypeTable) {
         this.dataTypeTable = dataTypeTable;
@@ -50,11 +63,20 @@ public final class ValueEncoder {
         // Partial-array write: caller supplied a nested PlcList for remaining dims.
         if (!tag.remainingArrayInfo().isEmpty()) {
             AdsDataTypeTableEntry dataType = dataTypeTable.get(tag.dataTypeName());
-            if (dataType == null) {
-                throw new BufferException("Unknown array data type: " + tag.dataTypeName());
-            }
             if (!(value instanceof PlcList list)) {
                 throw new PlcRuntimeException("Expected PlcList for array tag " + tag.dataTypeName());
+            }
+            if (dataType == null || dataType.getArrayInfo().isEmpty()) {
+                // A direct address's selection (0x4040/0[0..3]:INT): the type it names is that
+                // of each element, which need not be in the table at all.
+                encodeDimensions(wb, tag.remainingArrayInfo(), list, element -> {
+                    if (dataType != null) {
+                        encodeEntry(wb, dataType, element, "element", tag.stringEncoding());
+                    } else {
+                        encodePrimitive(wb, element, tag.dataTypeName(), tag.stringLength(), tag.stringEncoding());
+                    }
+                });
+                return;
             }
             encodePartialArray(wb, dataType, tag.remainingArrayInfo(), list, tag.stringEncoding());
             return;
@@ -64,10 +86,9 @@ public final class ValueEncoder {
             if (dataType == null) {
                 throw new BufferException("Unknown struct data type: " + tag.dataTypeName());
             }
-            if (!(value instanceof PlcStruct s)) {
-                throw new PlcRuntimeException("Expected PlcStruct for struct tag " + tag.dataTypeName());
-            }
-            encodeStruct(wb, AdsTypeResolution.underlyingType(dataTypeTable, dataType), s, tag.stringEncoding());
+            // Encoded as the type it stands for: a direct address may name an enum or an alias
+            // of the table, which is no struct.
+            encodeEntry(wb, dataType, value, "tag " + tag.dataTypeName(), tag.stringEncoding());
             return;
         }
         if (tag.plcValueType() == PlcValueType.List) {
@@ -81,6 +102,7 @@ public final class ValueEncoder {
             encodePartialArray(wb, dataType, dataType.getArrayInfo(), list, tag.stringEncoding());
             return;
         }
+        AdsTypeResolution.checkStringLength(tag.plcValueType(), tag.stringLength());
         serializeLeaf(wb, value, tag.plcValueType(), tag.stringLength(), tag.stringEncoding());
     }
 
@@ -88,8 +110,20 @@ public final class ValueEncoder {
                                     AdsDataTypeTableEntry arrayDataType,
                                     List<AdsDataTypeArrayInfo> dims,
                                     PlcList list, String stringEncoding) throws BufferException {
+        encodeDimensions(wb, dims, list, v -> encodeLeafElement(wb, arrayDataType, v, stringEncoding));
+    }
+
+    /**
+     * Encodes {@code dims.size()} levels of nested PlcList, handing each innermost value - one
+     * element, whatever its type - to {@code element}. A list given for an element is that
+     * element's value, as the decoder reads an element that is itself an array: spreading it over
+     * the elements wrote the inner array's values as elements of the outer one.
+     */
+    private void encodeDimensions(WriteBuffer wb, List<AdsDataTypeArrayInfo> dims, PlcList list,
+                                  ElementWriter element) throws BufferException {
         if (dims.isEmpty()) {
-            encodeArrayElement(wb, arrayDataType, list, stringEncoding);
+            // No dimension left to spread it over, as the decoder reads it: one element.
+            element.write(list);
             return;
         }
         AdsDataTypeArrayInfo cur = dims.get(0);
@@ -101,30 +135,20 @@ public final class ValueEncoder {
         List<AdsDataTypeArrayInfo> rest = dims.subList(1, dims.size());
         for (PlcValue v : list.getList()) {
             if (rest.isEmpty()) {
-                if (v instanceof PlcList inner) {
-                    encodeArrayElement(wb, arrayDataType, inner, stringEncoding);
-                } else {
-                    encodeLeafElement(wb, arrayDataType, v, stringEncoding);
-                }
+                element.write(v);
             } else {
                 if (!(v instanceof PlcList inner)) {
                     throw new PlcRuntimeException("Expected nested PlcList for multi-dim array");
                 }
-                encodePartialArray(wb, arrayDataType, rest, inner, stringEncoding);
+                encodeDimensions(wb, rest, inner, element);
             }
         }
     }
 
-    /**
-     * For the inner-most array level when the element is itself a PlcList (struct etc. is handled
-     * via {@link #encodeLeafElement}). This shouldn't actually be reached in practice — kept as a
-     * safety net.
-     */
-    private void encodeArrayElement(WriteBuffer wb, AdsDataTypeTableEntry arrayDataType,
-                                    PlcList listValue, String stringEncoding) throws BufferException {
-        for (PlcValue v : listValue.getList()) {
-            encodeLeafElement(wb, arrayDataType, v, stringEncoding);
-        }
+    /** Encodes one element of an array. */
+    @FunctionalInterface
+    private interface ElementWriter {
+        void write(PlcValue element) throws BufferException;
     }
 
     /** Encode a single element of {@code arrayDataType}; element type from secondary name. */
@@ -155,7 +179,7 @@ public final class ValueEncoder {
      */
     private void encodeEntry(WriteBuffer wb, AdsDataTypeTableEntry type, PlcValue value,
                              String what, String stringEncoding) throws BufferException {
-        type = AdsTypeResolution.underlyingType(dataTypeTable, type);
+        type = AdsTypeResolution.underlyingType(dataTypeTable, type, resolved);
         if (!type.getArrayInfo().isEmpty()) {
             if (!(value instanceof PlcList list)) {
                 throw new PlcRuntimeException("Expected PlcList for array " + what);
@@ -170,11 +194,12 @@ public final class ValueEncoder {
             encodeStruct(wb, type, s, stringEncoding);
             return;
         }
-        AdsTypeResolution.Leaf leaf = AdsTypeResolution.leafType(dataTypeTable, type);
+        AdsTypeResolution.Leaf leaf = AdsTypeResolution.leafOf(type);
         if (leaf == null) {
             throw new BufferException("Cannot encode a value of data type '" + type.getMainName()
                 + "': it names no type PLC4X knows");
         }
+        AdsTypeResolution.checkStringLength(leaf.plcValueType(), leaf.stringLength());
         serializeLeaf(wb, value, leaf.plcValueType(), leaf.stringLength(), stringEncoding);
     }
 
@@ -186,21 +211,29 @@ public final class ValueEncoder {
             throw new BufferException("Cannot encode a value of data type '" + typeName
                 + "': it is neither in the data type table nor a type PLC4X knows");
         }
+        AdsTypeResolution.checkStringLength(plcType, stringLength);
         serializeLeaf(wb, value, plcType, stringLength, stringEncoding);
     }
 
     private void encodeStruct(WriteBuffer wb, AdsDataTypeTableEntry dataType, PlcStruct s, String stringEncoding) throws BufferException {
         int startBytePos = wb.getPositionInBits() / 8;
-        int totalSize = (int) dataType.getSize();
-        int curPos = 0;
+        long totalSize = dataType.getSize();
+        long curPos = 0;
         for (AdsDataTypeTableEntry child : dataType.getChildren()) {
-            if (child.getOffset() == 0xFFFFFFFFL) continue;
+            if (child.getOffset() == NOT_STORED_IN_THE_STRUCT) continue;
+            // A member has to lie within its struct: its offset is what the padding before it is
+            // counted from. A BIT member's offset is counted in bits.
+            if (child.getFlagBitValues() ? child.getOffset() / 8 >= totalSize
+                : child.getOffset() + child.getSize() > totalSize) {
+                throw new BufferException("Member '" + child.getMainName() + "' lies outside the "
+                    + totalSize + " bytes of '" + dataType.getMainName() + "'");
+            }
             if (child.getOffset() < curPos) continue;
+            // Only a BIT member gets here past its struct's size: its offset is counted in bits.
             if (child.getOffset() + child.getSize() > totalSize) continue;
 
             if (child.getOffset() > curPos) {
-                long padBytes = child.getOffset() - curPos;
-                writeZeroBytes(wb, (int) padBytes);
+                writeZeroBytes(wb, child.getOffset() - curPos);
                 curPos = (wb.getPositionInBits() / 8) - startBytePos;
             }
 
@@ -237,11 +270,17 @@ public final class ValueEncoder {
         }
     }
 
-    private static void writeZeroBytes(WriteBuffer wb, int n) throws BufferException {
-        if (n <= 0) return;
-        wb.writeBits(n * 8, new byte[n]);
+    /**
+     * Pads with zeros, after checking that they fit the buffer, which is sized to the value: the
+     * count comes from the device's data type table.
+     */
+    private static void writeZeroBytes(WriteBuffer wb, long n) throws BufferException {
+        if (n > wb.getRemainingBits() / 8) {
+            throw new BufferException("Padding of " + n + " bytes does not fit in the "
+                + (wb.getRemainingBits() / 8) + " bytes left of the value");
+        }
+        wb.writeBits((int) n * 8, new byte[(int) n]);
     }
-
     private static void serializeLeaf(WriteBuffer wb, PlcValue value, PlcValueType plcType,
                                       int stringLength, String stringEncoding) throws BufferException {
         if (plcType == PlcValueType.STRING) {

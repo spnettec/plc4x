@@ -20,6 +20,7 @@
 package cbus
 
 import (
+	"bufio"
 	"context"
 	"hash/crc32"
 	"reflect"
@@ -53,6 +54,9 @@ type MessageCodec struct {
 	currentlyReportedServerErrors atomic.Uint64
 
 	stateChange sync.Mutex
+	// monitorChannelsOpen is true from Connect until monitoredMMIs and monitoredSALs are closed; guarded by
+	// stateChange, so the channels are closed exactly once per Connect.
+	monitorChannelsOpen bool `ignore:"true"`
 
 	passLogToModel bool `ignore:"true"`
 	log            zerolog.Logger
@@ -95,23 +99,55 @@ func (m *MessageCodec) Connect(ctx context.Context) error {
 	if m.IsRunning() {
 		return errors.New("already running")
 	}
+	// Channels of an earlier run that stopped on a fatal transport error, or whose Connect failed, are still
+	// open: end their readers.
+	m.closeMonitorChannels()
 	m.log.Trace().Msg("building channels")
 	m.monitoredMMIs = make(chan readWriteModel.CALReply, 100)
 	m.monitoredSALs = make(chan readWriteModel.MonitoredSAL, 100)
+	m.monitorChannelsOpen = true
 	return m.DefaultCodec.Connect(ctx)
 }
 
 func (m *MessageCodec) Disconnect() error {
+	if !m.IsRunning() {
+		// The codec stopped already: a fatal transport error stopped it on its own, another Disconnect is under
+		// way, or it never ran. Never block on stateChange here: a fatal transport error's handler runs on the
+		// default codec's wait group and calls back here (connection.Invalidate -> Close) while another
+		// Disconnect may hold stateChange and wait in DefaultCodec.Disconnect for that wait group. If the lock
+		// is free, close the monitor channels here, as nobody else may: the connection's SAL and MMI handlers
+		// range over them and Connection.Close waits for those handlers. If it is taken, a Disconnect holding
+		// it closes them; a Connect holding it leaves its new channels to the next Disconnect.
+		if m.stateChange.TryLock() {
+			m.closeMonitorChannels()
+			m.stateChange.Unlock()
+		}
+		return errors.New("already disconnected")
+	}
 	m.stateChange.Lock()
 	defer m.stateChange.Unlock()
 	if !m.IsRunning() {
+		// A fatal transport error stopped the codec between the check above and the lock.
+		m.closeMonitorChannels()
 		return errors.New("already disconnected")
 	}
 	err := m.DefaultCodec.Disconnect()
+	m.closeMonitorChannels()
+	return err
+}
+
+// closeMonitorChannels closes monitoredMMIs and monitoredSALs if they are open. The caller holds stateChange
+// and the codec has stopped (running is false). The receive worker sends to the channels from the custom
+// message handler and has stopped sending by now: either it stopped itself on a fatal transport error, or
+// DefaultCodec.Disconnect waited for it to end.
+func (m *MessageCodec) closeMonitorChannels() {
+	if !m.monitorChannelsOpen {
+		return
+	}
 	m.log.Trace().Msg("closing channels")
 	close(m.monitoredMMIs)
 	close(m.monitoredSALs)
-	return err
+	m.monitorChannelsOpen = false
 }
 
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
@@ -147,6 +183,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		return nil, errors.New("Transport instance not connected")
 	}
 	confirmation := false
+	bufferFull := false
 	// Fill the buffer
 	{
 		fillCtx, fillCtxCancel := utils.WithNamedTimeout(ctx, "buffer fill timeout", 100*time.Millisecond)
@@ -176,6 +213,12 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 				return true
 			}
 		}); err != nil {
+			if m.isConnectionLost(ti, err) {
+				fillCtxCancel()
+				m.log.Debug().Err(err).Msg("Connection lost while filling buffer")
+				return nil, transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, "error filling buffer"))
+			}
+			bufferFull = transports.ErrorIs(err, bufio.ErrBufferFull)
 			m.log.Debug().Err(err).Msg("Error filling buffer")
 		} else {
 			m.log.Trace().Msg("Buffer filled")
@@ -259,6 +302,15 @@ lookingForTheEnd:
 		// We got a request to pci for sure because the cr is followed by something else than \n
 		requestToPci = true
 	}
+	if bufferFull && !pciResponse && !requestToPci && !confirmation {
+		// The transport's read buffer is full without any line end or confirmation: read it away
+		// as garbage so subsequent frames can enter the buffer.
+		m.lastPackageHash.Store(0)
+		m.hashEncountered.Store(0)
+		garbage, err := ti.Read(ctx, readableBytes)
+		m.log.Warn().Int("len", len(garbage)).Msg("Dropping full buffer of garbage bytes without frame end")
+		return nil, err
+	}
 	const numberOfCyclesToWait = 15
 	const estimatedElapsedTime = numberOfCyclesToWait * 10 * time.Millisecond
 	if !pciResponse && !requestToPci && indexOfLF < 0 {
@@ -291,6 +343,12 @@ lookingForTheEnd:
 			if indexOfCR >= 0 {
 				m.log.Trace().Msg("setting requestToPci")
 				requestToPci = true
+			} else if !confirmation {
+				// No CR, LF or confirmation arrived over the wait cycles: read the buffered
+				// bytes away as garbage so subsequent frames can enter the buffer.
+				garbage, err := ti.Read(ctx, readableBytes)
+				m.log.Warn().Int("len", len(garbage)).Msg("Dropping buffered garbage bytes without frame end")
+				return nil, err
 			}
 		}
 	}
@@ -314,20 +372,25 @@ lookingForTheEnd:
 		return nil, errors.New("Invalid state... Can not be response and request at the same time")
 	}
 
-	// We need to ensure that there is no ! till the first /r
+	// We need to ensure that there is no ! inside the current frame
 	{
 		peekedBytes, err := ti.PeekReadableBytes(ctx, readableBytes)
 		if err != nil {
 			return nil, err
 		}
-		// We check in the current stream for reported errors
+		frameBytes := peekedBytes
+		if packetLength > 0 && packetLength <= len(peekedBytes) {
+			frameBytes = peekedBytes[:packetLength]
+		}
+		// We check in the current frame for reported errors
 		foundErrors := uint64(0)
-		for _, peekedByte := range peekedBytes {
+		for _, peekedByte := range frameBytes {
 			if peekedByte == '!' {
 				foundErrors++
 			}
 			if peekedByte == '\r' {
-				// We only look for errors within
+				// We only look for errors within the current frame
+				break
 			}
 		}
 		// Now we report the errors one by one so for every request we get a proper rejection
@@ -405,6 +468,24 @@ lookingForTheEnd:
 	}
 
 	return cBusMessage, nil
+}
+
+// isConnectionLost reports whether err, which filling the buffer returned, means the connection is gone: the
+// interface closed it (EOF) or it broke. Receive used to log and drop every fill error, so a connection the
+// interface closed went on as a running codec and a connected connection: nothing invalidated it, and a
+// connection cache kept handing it out instead of connecting again. A TCP transport stays "connected" after
+// the peer closed the socket, it only answers every read with EOF.
+//
+// The fill runs under a short timeout and usually ends with it, so timeouts and context errors are no loss, nor
+// is a full read buffer (a stream without a line end, which Receive reads away as garbage); what the transport
+// classifies as fatal is, as the default codec would classify it if Receive returned it. The Modbus codec does
+// not count EOF as fatal; here it is: once the interface closed the socket, every further read ends with EOF too.
+func (m *MessageCodec) isConnectionLost(ti transports.TransportInstance, err error) bool {
+	if transports.ErrorIs(err, context.DeadlineExceeded) || transports.ErrorIs(err, context.Canceled) ||
+		transports.ErrorIs(err, bufio.ErrBufferFull) {
+		return false
+	}
+	return ti.ClassifyError(err) == transports.TransportErrorFatal
 }
 
 func extractMMIAndSAL(log zerolog.Logger) _default.CustomMessageHandler {

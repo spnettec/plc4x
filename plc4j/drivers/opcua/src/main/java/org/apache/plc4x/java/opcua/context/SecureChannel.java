@@ -29,6 +29,8 @@ import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Map.Entry;
 import java.util.Set;
@@ -104,6 +106,13 @@ public class SecureChannel {
      * condition, would be every few seconds.
      */
     private boolean shortLifetimeWarned;
+
+    /**
+     * The certificate chain of the CreateSession response, server certificate first, or null when
+     * the server sent none. On a channel with the security policy None it is adopted unchecked, and
+     * checked only once a user token is about to be encrypted to it or signed over it.
+     */
+    private List<X509Certificate> serverCertificateChain;
 
     public SecureChannel(Conversation conversation, OpcuaDriverContext driverContext, OpcuaConfiguration configuration, PlcAuthentication authentication) {
         this.conversation = conversation;
@@ -228,6 +237,10 @@ public class SecureChannel {
                 LOGGER.info("Received open channel response {}, parsing it", response.getMessage().getSequenceHeader().getRequestId());
                 return response;
             })
+            .thenApply(response -> {
+                checkOpenResponseCertificate(response);
+                return response;
+            })
             .thenApply(this::onOpenResponse)
             .thenApply(openSecureChannelResponse -> {
                 ChannelSecurityToken securityToken = (ChannelSecurityToken) openSecureChannelResponse.getSecurityToken();
@@ -301,7 +314,8 @@ public class SecureChannel {
                         System.arraycopy(temporaryNonce, 0, rawData, certificateLength, 32);
                         X509Certificate remoteCertificate = conversation.getRemoteCertificate();
                         // make sure returned certificate is trusted
-                        driverContext.getCertificateVerifier().checkCertificateTrusted(remoteCertificate);
+                        driverContext.getCertificateVerifier().checkCertificateTrusted(
+                            remoteCertificate, driverContext.getHost());
 
                         Signature signature = signatureAlgorithm.getSignature();
                         signature.initVerify(remoteCertificate.getPublicKey());
@@ -330,28 +344,54 @@ public class SecureChannel {
         return null;
     }
 
-    private CompletableFuture<ActivateSessionResponse> onConnectActivateSessionRequest(CreateSessionResponse sessionResponse) {
+    CompletableFuture<ActivateSessionResponse> onConnectActivateSessionRequest(CreateSessionResponse sessionResponse) {
         LOGGER.debug("Sending activate session request to {}", this.driverContext.getEndpoint());
-        // Adopted whatever the channel policy says, because a user token can be encrypted to this
-        // even when the channel itself is not - the token carries a security policy of its own.
-        List<X509Certificate> serverChain =
-            getX509CertificateChain(sessionResponse.getServerCertificate().getStringValue());
-        if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
-            // Judged before it is adopted, since this becomes what we encrypt to and check
-            // signatures against. The issuers the server sent with it go into the check too:
-            // without them a chain reaching the anchor through intermediates cannot be validated.
-            try {
-                driverContext.getCertificateVerifier().checkCertificateChainTrusted(serverChain);
-            } catch (CertificateException e) {
-                throw new PlcRuntimeException(
-                    "The certificate in the create-session response is not trusted", e);
+        byte[] serverCertificate = sessionResponse.getServerCertificate().getStringValue();
+        if (conversation.getSecurityPolicy() == SecurityPolicy.NONE
+            && (serverCertificate == null || serverCertificate.length == 0)) {
+            // A server whose endpoint has the security policy None may send no certificate at all
+            // (GH-2830), and this channel neither needs nor checks one. What could still need it
+            // is a user token whose own policy encrypts or signs: encryptPassword and
+            // createUserTokenSignature refuse for want of a certificate, so nothing goes out
+            // unprotected that would have been protected.
+            serverCertificateChain = null;
+            conversation.setRemoteCertificate(null);
+        } else {
+            // Adopted whatever the channel policy says, because a user token can be encrypted to
+            // this even when the channel itself is not - the token carries a security policy of
+            // its own. On a channel with policy None it is checked only if a user token is about
+            // to use it (checkServerCertificateForUserToken), so anonymous access needs no trust
+            // anchor there.
+            List<X509Certificate> serverChain = getX509CertificateChain(serverCertificate);
+            serverCertificateChain = serverChain;
+            if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
+                // The secure channel was opened to a certificate known before it (OPC UA Part 4,
+                // CreateSession: the client verifies that this is the certificate it used to
+                // create the secure channel). Another one - trusted or not - would replace what
+                // a password is encrypted to and what the channel's renewals are checked against.
+                checkIsChannelCertificate(serverChain.get(0), "the create-session response");
+                // Judged before it is adopted, since this becomes what we encrypt to and check
+                // signatures against. The issuers the server sent with it go into the check too:
+                // without them a chain reaching the anchor through intermediates cannot be
+                // validated.
+                try {
+                    driverContext.getCertificateVerifier().checkCertificateChainTrusted(
+                        serverChain, driverContext.getHost());
+                } catch (CertificateException e) {
+                    throw new PlcRuntimeException(
+                        "The certificate in the create-session response is not trusted", e);
+                }
             }
+            conversation.setRemoteCertificate(serverChain.get(0));
         }
-        conversation.setRemoteCertificate(serverChain.get(0));
         conversation.setRemoteNonce(sessionResponse.getServerNonce().getStringValue());
 
+        // Without a server certificate, a user token can be neither encrypted to it nor signed over
+        // it; with allow-insecure-credentials a token policy that needs neither is chosen instead.
+        boolean withoutServerCertificate = conversation.getRemoteCertificate() == null
+            && configuration.isAllowInsecureCredentials();
         Entry<EndpointDescription, UserTokenPolicy> selectedEndpoint = selectEndpoint(sessionResponse.getServerEndpoints(),
-            configuration.getSecurityPolicy(), configuration.getMessageSecurity());
+            configuration.getSecurityPolicy(), configuration.getMessageSecurity(), withoutServerCertificate);
         if (selectedEndpoint == null) {
             // Endpoints are matched on the host as written in the connection string; the driver
             // performs no name resolution. Servers commonly advertise a different name than the
@@ -371,6 +411,11 @@ public class SecureChannel {
                 + ". The server offered:\n  " + advertised
                 + "\nIf the server advertises a different host name than the one you connect to, set"
                 + " 'endpoint-host' (and 'endpoint-port' if it differs) to the name shown above.");
+        }
+
+        if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
+            checkEndpointCertificate(selectedEndpoint.getKey());
+            warnAboutCertificateIdentity(conversation.getRemoteCertificate(), selectedEndpoint.getKey());
         }
 
         ActivateSessionRequest activateSessionRequest = createActivateSessionRequest(selectedEndpoint);
@@ -459,7 +504,7 @@ public class SecureChannel {
 
         return conversation.submit(endpointsRequest, GetEndpointsResponse.class).thenApply(response -> {
             Entry<EndpointDescription, UserTokenPolicy> entry = selectEndpoint(response.getEndpoints(),
-                this.configuration.getSecurityPolicy(), this.configuration.getMessageSecurity());
+                this.configuration.getSecurityPolicy(), this.configuration.getMessageSecurity(), false);
 
             if (entry == null) {
                 Set<String> endpointUris = response.getEndpoints().stream()
@@ -469,8 +514,113 @@ public class SecureChannel {
                 throw new IllegalArgumentException("Could not find endpoint matching client configuration. Tested " + endpointUris + ". "
                     + "Was looking for " + this.endpoint.getStringValue() + " " + this.configuration.getSecurityPolicy().getSecurityPolicyUri() + " " + this.configuration.getMessageSecurity().getMode());
             }
+            if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
+                // Discovery ran on a protected channel, opened to a certificate known in advance.
+                checkEndpointCertificate(entry.getKey());
+            }
             return entry.getKey();
         });
+    }
+
+    /**
+     * On a protected channel, the OpenSecureChannel response names the certificate the server
+     * signed it with. It has to be the one the channel was opened to; its signature was checked
+     * against that one already, so a different certificate here means the header and the key
+     * disagree about who answered.
+     */
+    void checkOpenResponseCertificate(OpcuaOpenResponse response) {
+        if (conversation.getSecurityPolicy() == SecurityPolicy.NONE) {
+            return;
+        }
+        if (!(response.getOpenResponse() instanceof OpenChannelMessageResponse header)) {
+            throw new PlcRuntimeException("Unexpected open secure channel response header");
+        }
+        byte[] senderCertificate = header.getSenderCertificate() == null
+            ? null : header.getSenderCertificate().getStringValue();
+        checkIsChannelCertificate(getX509Certificate(senderCertificate), "the open-secure-channel response");
+    }
+
+    /**
+     * The certificate of the endpoint a protected session is for has to be the one the channel was
+     * opened to. An endpoint that names no certificate says nothing either way.
+     */
+    void checkEndpointCertificate(EndpointDescription endpointDescription) {
+        PascalByteString certificate = endpointDescription.getServerCertificate();
+        if (certificate == null || certificate.getStringValue() == null || certificate.getStringValue().length == 0) {
+            return;
+        }
+        checkIsChannelCertificate(getX509Certificate(certificate.getStringValue()),
+            "the endpoint " + endpointDescription.getEndpointUrl().getStringValue());
+    }
+
+    private void checkIsChannelCertificate(X509Certificate certificate, String where) {
+        X509Certificate channelCertificate = conversation.getRemoteCertificate();
+        try {
+            if (channelCertificate == null
+                || !Arrays.equals(channelCertificate.getEncoded(), certificate.getEncoded())) {
+                throw new PlcRuntimeException("The server certificate of " + where + " is not the one the"
+                    + " secure channel was opened to (server-certificate-file). If the server's certificate"
+                    + " was replaced, update server-certificate-file.");
+            }
+        } catch (CertificateEncodingException e) {
+            throw new PlcRuntimeException("Could not compare the server certificate of " + where, e);
+        }
+    }
+
+    /**
+     * The certificate validation steps of OPC UA Part 4 also compare the certificate with the host
+     * that was dialled and with the application URI the server describes itself with. Both are
+     * commonly wrong in the field - a device addressed by IP whose certificate names its host name, a
+     * certificate generated before the application URI was set - and failing such a connection would
+     * turn away servers whose certificate is otherwise trusted, so a mismatch is logged, not refused.
+     */
+    private void warnAboutCertificateIdentity(X509Certificate certificate, EndpointDescription endpointDescription) {
+        String applicationUri = endpointDescription.getServer() == null
+            || endpointDescription.getServer().getApplicationUri() == null
+            ? null : endpointDescription.getServer().getApplicationUri().getStringValue();
+        List<String> hosts = new ArrayList<>();
+        hosts.add(driverContext.getHost());
+        if (configuration.getEndpointHost() != null) {
+            hosts.add(configuration.getEndpointHost());
+        }
+        for (String mismatch : certificateIdentityMismatches(certificate, hosts, applicationUri)) {
+            LOGGER.warn("The OPC UA server certificate {}; it is trusted, so the connection proceeds", mismatch);
+        }
+    }
+
+    /**
+     * What does not match between the certificate and the server it should belong to: none of the
+     * host names, and the application URI, as the subject alternative names carry them.
+     */
+    static List<String> certificateIdentityMismatches(X509Certificate certificate, List<String> hosts,
+                                                      String applicationUri) {
+        List<String> names = new ArrayList<>();
+        List<String> uris = new ArrayList<>();
+        try {
+            Collection<List<?>> alternativeNames = certificate.getSubjectAlternativeNames();
+            if (alternativeNames != null) {
+                for (List<?> alternativeName : alternativeNames) {
+                    int type = (Integer) alternativeName.get(0);
+                    String value = String.valueOf(alternativeName.get(1));
+                    if (type == 2 || type == 7) { // dNSName, iPAddress
+                        names.add(value.toLowerCase(Locale.ROOT));
+                    } else if (type == 6) { // uniformResourceIdentifier
+                        uris.add(value);
+                    }
+                }
+            }
+        } catch (CertificateException e) {
+            return List.of("has subject alternative names that cannot be read (" + e.getMessage() + ")");
+        }
+        List<String> mismatches = new ArrayList<>();
+        List<String> dialled = hosts.stream().filter(host -> host != null && !host.isEmpty()).toList();
+        if (!dialled.isEmpty() && dialled.stream().noneMatch(host -> names.contains(host.toLowerCase(Locale.ROOT)))) {
+            mismatches.add("names the hosts " + names + ", not " + String.join(" or ", dialled));
+        }
+        if (applicationUri != null && !applicationUri.isEmpty() && !uris.contains(applicationUri)) {
+            mismatches.add("names the application URIs " + uris + ", not the server's " + applicationUri);
+        }
+        return mismatches;
     }
 
     private OpenSecureChannelResponse onOpenResponse(OpcuaOpenResponse opcuaOpenResponse) {
@@ -590,10 +740,12 @@ public class SecureChannel {
      * @param extensionObjects Endpoint descriptions returned by the server.
      * @param securityPolicy Security policy searched in endpoints.
      * @param messageSecurity Message security needed by client.
+     * @param withoutServerCertificate prefer a user token policy that needs no server certificate.
      * @return Endpoint matching given.
      */
     private Entry<EndpointDescription, UserTokenPolicy> selectEndpoint(List<EndpointDescription> extensionObjects,
-        SecurityPolicy securityPolicy, MessageSecurity messageSecurity) throws PlcRuntimeException {
+        SecurityPolicy securityPolicy, MessageSecurity messageSecurity, boolean withoutServerCertificate)
+        throws PlcRuntimeException {
         // Get a list of the endpoints which match ours.
         MessageSecurityMode effectiveMessageSecurity = SecurityPolicy.NONE == securityPolicy ? MessageSecurityMode.messageSecurityModeNone : messageSecurity.getMode();
         List<Entry<EndpointDescription, UserTokenPolicy>> serverEndpoints = new ArrayList<>();
@@ -621,6 +773,18 @@ public class SecureChannel {
 
         if (serverEndpoints.isEmpty()) {
             return null;
+        }
+
+        if (withoutServerCertificate) {
+            // No server certificate, so a token policy that encrypts (or signs) the credentials has
+            // nothing to encrypt them to and the login fails; with the opt-in, one that sends them
+            // as they are does not. Without the opt-in both are refused, so nothing changes there.
+            List<Entry<EndpointDescription, UserTokenPolicy>> usable = serverEndpoints.stream()
+                .filter(candidate -> !needsServerCertificate(candidate))
+                .toList();
+            if (!usable.isEmpty()) {
+                serverEndpoints = usable;
+            }
         }
 
         // The strongest of the endpoints that match, not the weakest. Sorting ascending and taking
@@ -668,6 +832,12 @@ public class SecureChannel {
                 .equals(candidate.getKey().getSecurityPolicyUri().getStringValue());
         }
         return !SecurityPolicy.NONE.getSecurityPolicyUri().equals(tokenPolicyUri.getStringValue());
+    }
+
+    /** Whether the user token of this endpoint is encrypted to or signed over the server certificate. */
+    static boolean needsServerCertificate(Entry<EndpointDescription, UserTokenPolicy> candidate) {
+        return candidate.getValue().getTokenType() != UserTokenType.userTokenTypeAnonymous
+            && protectsUserToken(candidate);
     }
 
     private boolean isMatchingEndpointDescription(EndpointDescription endpointDescription) {
@@ -752,6 +922,11 @@ public class SecureChannel {
             LOGGER.warn("allow-insecure-credentials is set: sending the username and password over "
                 + "a channel that neither signs nor encrypts");
         }
+        if (conversation.getSecurityPolicy() == SecurityPolicy.NONE
+            && tokenSecurityPolicy != SecurityPolicy.NONE
+            && tokenType != UserTokenType.userTokenTypeAnonymous) {
+            checkServerCertificateForUserToken();
+        }
         ExtensionObject userIdentityToken = getIdentityToken(tokenType, policyId.getStringValue(), tokenSecurityPolicy);
         RequestHeader requestHeader = conversation.createRequestHeader();
 
@@ -772,6 +947,44 @@ public class SecureChannel {
             userIdentityToken,
             userTokenSignature(tokenType, tokenSecurityPolicy, clientSignature)
         );
+    }
+
+    /**
+     * On a channel with the security policy None, the certificate of the CreateSession response
+     * arrived unauthenticated: anything on the path can have put its own there. Encrypting a
+     * password to it, or signing a user certificate token over it, is only worth something once it
+     * has passed the same trust check a secured channel applies (trust store, pinned certificate,
+     * or {@code tls.verify=false}). Otherwise the credentials are not sent - unless the operator
+     * set {@code allow-insecure-credentials}, which already allows a password to travel with no
+     * protection at all; encrypted to an unchecked certificate it is no worse off than that.
+     * <p>
+     * A channel with any other policy checked this certificate before adopting it. Without a
+     * certificate there is nothing to check here: encryptPassword and createUserTokenSignature
+     * refuse for want of one.
+     */
+    private void checkServerCertificateForUserToken() {
+        X509Certificate remoteCertificate = conversation.getRemoteCertificate();
+        if (remoteCertificate == null) {
+            return;
+        }
+        // The issuers the server sent along go into the check too, as on a secured channel.
+        List<X509Certificate> chain = serverCertificateChain != null
+            ? serverCertificateChain : List.of(remoteCertificate);
+        try {
+            driverContext.getCertificateVerifier().checkCertificateChainTrusted(chain, driverContext.getHost());
+        } catch (CertificateException e) {
+            if (!configuration.isAllowInsecureCredentials()) {
+                throw new PlcRuntimeException("Refusing to send the user credentials: the channel has"
+                    + " security policy None, so the server certificate they would be encrypted to (or"
+                    + " signed over) is unauthenticated, and it is not trusted (" + e.getMessage() + ")."
+                    + " Make it trusted with 'tls.trust-store' or 'server-certificate-file', use a"
+                    + " security-policy other than NONE, or set allow-insecure-credentials=true to send"
+                    + " them anyway.", e);
+            }
+            LOGGER.warn("allow-insecure-credentials is set: sending the user credentials protected only"
+                + " by a server certificate that is not trusted, over a channel that neither signs nor"
+                + " encrypts ({})", e.getMessage());
+        }
     }
 
     /**
@@ -848,25 +1061,27 @@ public class SecureChannel {
 
                 return new BinaryExtensionObjectWithMask(extExpandedNodeId, BINARY_ENCODING_MASK, anonymousIdentityToken);
             case userTokenTypeUserName:
-                //Encrypt the password using the server nonce and server public key
-                byte[] remoteNonce = conversation.getRemoteNonce();
                 byte[] passwordBytes = this.password == null ? new byte[0] : this.password.getBytes(StandardCharsets.UTF_8);
-                ByteBuffer encodeableBuffer = ByteBuffer.allocate(4 + passwordBytes.length + remoteNonce.length);
-                encodeableBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                encodeableBuffer.putInt(passwordBytes.length + remoteNonce.length);
-                encodeableBuffer.put(passwordBytes);
-                encodeableBuffer.put(remoteNonce);
-                byte[] encodeablePassword = new byte[4 + passwordBytes.length + remoteNonce.length];
-                encodeableBuffer.position(0);
-                encodeableBuffer.get(encodeablePassword);
-
                 byte[] tokenPassword;
                 String encryptionAlgorithm;
                 if (tokenSecurityPolicy == SecurityPolicy.NONE) {
-                    // No encryption: the password is sent as-is and no algorithm is declared.
-                    tokenPassword = encodeablePassword;
-                    encryptionAlgorithm = "";
+                    // No encryption: send only the UTF-8 password, without a length prefix or nonce.
+                    tokenPassword = passwordBytes;
+                    // OPC UA Part 4, 7.40.4 (UserNameIdentityToken) allows null or empty.
+                    // Use null for interoperability with servers such as asyncua.
+                    encryptionAlgorithm = null;
                 } else {
+                    // Encrypt the length, password and server nonce using the server public key.
+                    byte[] remoteNonce = conversation.getRemoteNonce();
+                    ByteBuffer encodeableBuffer = ByteBuffer.allocate(4 + passwordBytes.length + remoteNonce.length);
+                    encodeableBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                    encodeableBuffer.putInt(passwordBytes.length + remoteNonce.length);
+                    encodeableBuffer.put(passwordBytes);
+                    encodeableBuffer.put(remoteNonce);
+                    byte[] encodeablePassword = new byte[4 + passwordBytes.length + remoteNonce.length];
+                    encodeableBuffer.position(0);
+                    encodeableBuffer.get(encodeablePassword);
+
                     tokenPassword = conversation.encryptPassword(encodeablePassword, tokenSecurityPolicy);
                     encryptionAlgorithm = tokenSecurityPolicy.getAsymmetricEncryptionAlgorithm().getUri();
                 }

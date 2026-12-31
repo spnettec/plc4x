@@ -41,16 +41,19 @@ func NewFieldReaderManualArray[T any](log zerolog.Logger) *FieldReaderManualArra
 	}
 }
 
-func (f *FieldReaderManualArray[T]) ReadManualByteArrayField(ctx context.Context, logicalName string, readBuffer utils.ReadBuffer, termination func([]byte) bool, parse func(context.Context) (byte, error), readerArgs ...utils.WithReaderArgs) ([]byte, error) {
+func (f *FieldReaderManualArray[T]) ReadManualByteArrayField(ctx context.Context, logicalName string, readBuffer utils.ReadBuffer, termination func([]byte) bool, parse func(context.Context) (byte, error), readerArgs ...utils.WithReaderArgs) (_ []byte, err error) {
 	f.log.Debug().Str("logicalName", logicalName).Msg("reading field")
 	// Ensure we have the render as list argument present
 	readerArgs = append(readerArgs, utils.WithRenderAsList(true))
 	if err := readBuffer.PullContext(logicalName, readerArgs...); err != nil {
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
+	defer closeContextOnError(readBuffer, logicalName, &err, readerArgs...)
 	var result = make([]byte, 0)
+	progress := newProgressCheckForBuffer(readBuffer)
 	for !termination(result) {
 		positionBefore := readBuffer.GetPos()
+		progress.mark()
 		read, err := parse(ctx)
 		if err != nil {
 			return nil, errors.Wrapf(err, "error reading item")
@@ -63,10 +66,14 @@ func (f *FieldReaderManualArray[T]) ReadManualByteArrayField(ctx context.Context
 		result = append(result, elems)
 		// The loop ends only when the termination sequence turns up, so a parse supplier that
 		// reports the end of the data as a value would spin forever on data that never contains it.
-		// Termination by count is legitimate and consumes nothing, so only give up once there is
-		// also nothing left to read.
 		if readBuffer.GetPos() == positionBefore && !readBuffer.HasMore(1) {
 			return nil, errors.Errorf("ran out of data reading %s after %d items", logicalName, len(result))
+		}
+		// The termination looks at the data from the current position on (every manual array in
+		// the mspecs ends on a peek), so an element that did not move the position forward would
+		// leave it unanswered forever, also when a parse supplier swallows a read error.
+		if !progress.advanced() {
+			return nil, noProgressError(logicalName, len(result)-1)
 		}
 	}
 	if err := readBuffer.CloseContext(logicalName, readerArgs...); err != nil {
@@ -76,16 +83,19 @@ func (f *FieldReaderManualArray[T]) ReadManualByteArrayField(ctx context.Context
 	return result, nil
 }
 
-func (f *FieldReaderManualArray[T]) ReadManualArrayField(ctx context.Context, logicalName string, readBuffer utils.ReadBuffer, termination func([]T) bool, parse func(context.Context) (T, error), readerArgs ...utils.WithReaderArgs) ([]T, error) {
+func (f *FieldReaderManualArray[T]) ReadManualArrayField(ctx context.Context, logicalName string, readBuffer utils.ReadBuffer, termination func([]T) bool, parse func(context.Context) (T, error), readerArgs ...utils.WithReaderArgs) (_ []T, err error) {
 	f.log.Debug().Str("logicalName", logicalName).Msg("reading field")
 	// Ensure we have the render as list argument present
 	readerArgs = append(readerArgs, utils.WithRenderAsList(true))
 	if err := readBuffer.PullContext(logicalName, readerArgs...); err != nil {
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
+	defer closeContextOnError(readBuffer, logicalName, &err, readerArgs...)
 	var result = make([]T, 0)
+	progress := newProgressCheckForBuffer(readBuffer)
 	for !termination(result) {
 		positionBefore := readBuffer.GetPos()
+		progress.mark()
 		read, err := parse(ctx)
 		if err != nil {
 			return nil, errors.Wrapf(err, "error reading item")
@@ -99,10 +109,14 @@ func (f *FieldReaderManualArray[T]) ReadManualArrayField(ctx context.Context, lo
 		result = append(result, elems)
 		// The loop ends only when the termination sequence turns up, so a parse supplier that
 		// reports the end of the data as a value would spin forever on data that never contains it.
-		// Termination by count is legitimate and consumes nothing, so only give up once there is
-		// also nothing left to read.
 		if readBuffer.GetPos() == positionBefore && !readBuffer.HasMore(1) {
 			return nil, errors.Errorf("ran out of data reading %s after %d items", logicalName, len(result))
+		}
+		// The termination looks at the data from the current position on (every manual array in
+		// the mspecs ends on a peek), so an element that did not move the position forward would
+		// leave it unanswered forever, also when a parse supplier swallows a read error.
+		if !progress.advanced() {
+			return nil, noProgressError(logicalName, len(result)-1)
 		}
 	}
 	if err := readBuffer.CloseContext(logicalName, readerArgs...); err != nil {

@@ -44,9 +44,8 @@ public class ProfinetIoDataOutput {
             switch (property.name()) {
                 case "Consistency" -> result.consistency = property.string();
                 case "DataItem" -> result.dataItemList = property.unwrappedList(ProfinetDataItem::fromXml);
-                // Keep rejecting scalar text where an object is required.
                 default -> {
-                    // The fork's Jackson 3 mapping tolerates vendor extension properties.
+                    // Not used by the driver.
                 }
             }
         }

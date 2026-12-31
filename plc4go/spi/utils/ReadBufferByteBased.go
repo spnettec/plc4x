@@ -146,6 +146,18 @@ func (rb *byteReadBuffer) GetPos() uint32 {
 	return uint32(rb.pos / 8)
 }
 
+// GetPosInBits returns the read position in bits. Unlike GetPos it also moves when less than a byte
+// was read; the array readers use it to see that reading an element moved the position forward.
+func (rb *byteReadBuffer) GetPosInBits() uint64 {
+	return rb.pos
+}
+
+// GetRemainingBits returns how many bits are left to read. The array readers use it to refuse a count or a
+// length read from the wire that cannot fit in the input before they read a single element.
+func (rb *byteReadBuffer) GetRemainingBits() uint64 {
+	return rb.bits.BitsRemaining()
+}
+
 func (rb *byteReadBuffer) Reset(pos uint32) {
 	rb.pos = uint64(pos) * 8
 	rb.bits.ResetTo(rb.pos)
@@ -456,6 +468,9 @@ func (rb *byteReadBuffer) ReadFloat32(logicalName string, bitLength uint8, reade
 			return 0.0, errors.Wrap(err, "error reading exponent")
 		}
 		mantissa, err := rb.ReadUint32(logicalName, 10)
+		if err != nil {
+			return 0.0, errors.Wrap(err, "error reading mantissa")
+		}
 		// In the mantissa notation actually the first bit is omitted, we need to add it back
 		f := (0.01 * float64(mantissa)) * math.Pow(float64(2), float64(exp))
 		if sign {
@@ -486,6 +501,9 @@ func (rb *byteReadBuffer) ReadBigFloat(logicalName string, bitLength uint8, _ ..
 	readFloat64, err := rb.ReadFloat64(logicalName, bitLength)
 	if err != nil {
 		return nil, errors.Wrap(err, "Error reading float64")
+	}
+	if math.IsNaN(readFloat64) {
+		return nil, errors.New("cannot represent NaN as big.Float")
 	}
 	return big.NewFloat(readFloat64), nil
 }

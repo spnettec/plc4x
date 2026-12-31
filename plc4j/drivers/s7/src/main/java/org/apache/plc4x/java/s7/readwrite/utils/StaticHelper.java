@@ -70,6 +70,7 @@ public class StaticHelper {
                     raw[bytesRead] = io.readSignedByte(8, SINT_OPT);
                 }
 
+                checkNotCutShort(curLen, stringLength, bytesRead);
                 int actualLen = Math.min(curLen, bytesRead);
                 byte[] content = java.util.Arrays.copyOf(raw, actualLen);
 
@@ -86,6 +87,7 @@ public class StaticHelper {
                     raw[bytesRead] = io.readSignedByte(8, SINT_OPT);
                 }
 
+                checkNotCutShort(curLen, stringLength, bytesRead / 2);
                 int actualByteLen = Math.min(curLen * 2, bytesRead);
                 byte[] content = java.util.Arrays.copyOf(raw, actualByteLen);
 
@@ -95,6 +97,15 @@ public class StaticHelper {
             }
         } catch (BufferException e) {
             throw new PlcRuntimeException("Error parsing S7 string", e);
+        }
+    }
+
+    /** The declared content must fit, even when trailing padding is omitted. */
+    private static void checkNotCutShort(int totalStringLength, int stringLength, int charactersRead) {
+        int expected = Math.min(totalStringLength, stringLength);
+        if (charactersRead < expected) {
+            throw new PlcRuntimeException(
+                "The string holds " + expected + " characters, but the data ends after " + charactersRead);
         }
     }
 

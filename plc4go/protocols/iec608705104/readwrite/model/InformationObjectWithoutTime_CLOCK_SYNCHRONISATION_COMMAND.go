@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_CLOCK_SYNCHRONISATION_COMMAND(address uint3
 		Cp56Time2a:                           cp56Time2a,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -252,6 +253,13 @@ func (m *_InformationObjectWithoutTime_CLOCK_SYNCHRONISATION_COMMAND) parse(ctx 
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_CLOCK_SYNCHRONISATION_COMMAND"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_CLOCK_SYNCHRONISATION_COMMAND")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_CLOCK_SYNCHRONISATION_COMMAND")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

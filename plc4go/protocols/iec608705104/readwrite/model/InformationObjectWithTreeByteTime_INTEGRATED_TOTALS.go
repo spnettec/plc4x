@@ -77,6 +77,7 @@ func NewInformationObjectWithTreeByteTime_INTEGRATED_TOTALS(address uint32, bcr 
 		Cp24Time2a: cp24Time2a,
 	}
 	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime)._SubType = _result
+	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -288,6 +289,13 @@ func (m *_InformationObjectWithTreeByteTime_INTEGRATED_TOTALS) parse(ctx context
 	if pullErr := readBuffer.PullContext("InformationObjectWithTreeByteTime_INTEGRATED_TOTALS"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithTreeByteTime_INTEGRATED_TOTALS")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithTreeByteTime_INTEGRATED_TOTALS")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

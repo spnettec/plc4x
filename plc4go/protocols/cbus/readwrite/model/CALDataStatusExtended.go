@@ -344,6 +344,13 @@ func (m *_CALDataStatusExtended) parse(ctx context.Context, readBuffer utils.Rea
 	if pullErr := readBuffer.PullContext("CALDataStatusExtended"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CALDataStatusExtended")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CALDataStatusExtended")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -364,6 +371,11 @@ func (m *_CALDataStatusExtended) parse(ctx context.Context, readBuffer utils.Rea
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'blockStart' field"))
 	}
 	m.BlockStart = blockStart
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (3))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "an extended status reply is shorter than its coding, application and block start"})
+	}
 
 	numberOfStatusBytes, err := ReadVirtualField[uint8](ctx, "numberOfStatusBytes", (*uint8)(nil), utils.InlineIf((bool(bool((coding) == (StatusCoding_BINARY_BY_THIS_SERIAL_INTERFACE))) || bool(bool((coding) == (StatusCoding_BINARY_BY_ELSEWHERE)))), func() any { return uint8((uint8(commandTypeContainer.NumBytes()) - uint8(uint8(3)))) }, func() any { return uint8((uint8(0))) }).(uint8), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {

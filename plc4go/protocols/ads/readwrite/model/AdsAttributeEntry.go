@@ -248,6 +248,13 @@ func (m *_AdsAttributeEntry) parse(ctx context.Context, readBuffer utils.ReadBuf
 	if pullErr := readBuffer.PullContext("AdsAttributeEntry"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for AdsAttributeEntry")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("AdsAttributeEntry")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -289,7 +296,7 @@ func (m *_AdsAttributeEntry) parse(ctx context.Context, readBuffer utils.ReadBuf
 
 	// Validation
 	if !(bool((valueTerminator) == (0x00))) {
-		return nil, errors.WithStack(utils.ParseValidationError{Message: "Validation failed"})
+		return nil, errors.WithStack(utils.ParseAssertError{Message: "unexpected char instead of terminator"})
 	}
 
 	if closeErr := readBuffer.CloseContext("AdsAttributeEntry"); closeErr != nil {

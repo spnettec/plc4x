@@ -52,7 +52,9 @@ namespace org.apache.plc4net.drivers.slmp
         private const int MaxMultiBlockReadPoints = 960;
         private const int MaxMultiBlockWriteBlocks = 120;
         private const int MaxMultiBlockWriteCost = 960;
-        private const ushort DefaultMonitoringTimer = 16;
+        // plc4j (@IntDefaultValue(0x0000)) and plc4go: 0 lets the device wait as long as it needs; the client bounds
+        // the wait with request-timeout-ms.
+        private const ushort DefaultMonitoringTimer = 0;
 
         private static readonly DefaultPlcConnectionMetadata Metadata = new DefaultPlcConnectionMetadata
         {
@@ -938,7 +940,9 @@ namespace org.apache.plc4net.drivers.slmp
             {
                 return defaultValue;
             }
-            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            // strconv.ParseUint, as plc4go parses them: digits only, no sign, no blanks
+            if (!System.Text.RegularExpressions.Regex.IsMatch(raw, @"\A[0-9]+\z")
+                || !int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
             {
                 throw new PlcConnectionException(
                     $"The connection string parameter '{name}' must be a whole number, but was '{raw}'.");

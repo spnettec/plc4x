@@ -85,8 +85,14 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
         // Count array
         plc4c_list* ${arrayField.name};
         plc4c_utils_list_create(&${arrayField.name});
-        int itemCount = (int) ${helper.toParseExpression(type, arrayField, arrayField.loopExpression, parserArguments)};
-        for(int curItem = 0; curItem < itemCount; curItem++) {
+        // Every element takes at least one bit: a count that is negative, or names more elements than
+        // what is left of the buffer can hold, ends the parse before the first element is read.
+        int64_t itemCount = (int64_t) (${helper.toParseExpression(type, arrayField, arrayField.loopExpression, parserArguments)});
+        if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))))) {
+            free(${arrayField.name});
+            return PARSE_ERROR;
+        }
+        for(int64_t curItem = 0; curItem < itemCount; curItem++) {
             <#-- Commenting out this code as we really need to figgure out how to handle strings -->
             <#if helper.getLanguageTypeNameForTypeReference(elementTypeReference) == "char*">
                 /*
@@ -102,51 +108,10 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
                 */
             </#if>
         }
-                    <#-- In all other cases do we have to work with a list, that is later converted to an array -->
                     <#else>
-                    <#-- For a length array, we read data till the read position of the buffer reaches a given position -->
-                        <#if arrayField.isLengthArrayField()>
-        // Length array
-        int _${arrayField.name}Length = ${helper.toParseExpression(type, arrayField, arrayField.loopExpression, parserArguments)};
-        plc4c_list* ${arrayField.name};
-        plc4c_utils_list_create(&${arrayField.name});
-        int ${arrayField.name}EndPos = plc4c_spi_read_get_pos(readBuffer) + _${arrayField.name}Length;
-        while(plc4c_spi_read_get_pos(readBuffer) < ${arrayField.name}EndPos) {
-            plc4c_data* _item =<#if elementTypeReference.isSimpleTypeReference()>${helper.getReadBufferReadMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), null, arrayField)}<#else>${elementTypeReference.asNonSimpleTypeReference().orElseThrow().name}IO.staticParse(readBuffer<#if field.params.isPresent()>, <#list field.params.orElseThrow() as parserArgument>(${helper.getLanguageTypeNameForTypeReference(helper.getArgumentType(elementTypeReference, parserArgument?index))}) (${helper.toParseExpression(type, arrayField, parserArgument, parserArguments)})<#sep>, </#sep></#list></#if>)</#if>;
-            plc4c_utils_list_insert_head_value(${arrayField.name}, _item);
-                        <#-- After parsing, update the current position, but only if it's needed -->
-                            <#if arrayField.loopExpression.contains("curPos")>
-            curPos = plc4c_spi_read_get_pos(readBuffer) - startPos;
-                            </#if>
-        }
-                        <#-- A terminated array keeps on reading data as long as the termination expression evaluates to false -->
-                        <#elseif arrayField.isTerminatedArrayField()>
-        // Terminated array
-        plc4c_list* ${arrayField.name};
-        plc4c_utils_list_create(&${arrayField.name});
-        while(!((boolean) (${helper.toParseExpression(type, arrayField, arrayField.loopExpression, parserArguments)}))) {
-            plc4c_data* _item =<#if elementTypeReference.isSimpleTypeReference()>${helper.getReadBufferReadMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), null, arrayField)}<#else>${elementTypeReference.asNonSimpleTypeReference().orElseThrow().name}IO.staticParse(readBuffer<#if field.params.isPresent()>, <#list field.params.orElseThrow() as parserArgument>(${helper.getLanguageTypeNameForTypeReference(helper.getArgumentType(elementTypeReference, parserArgument?index))}) (${helper.toParseExpression(type, arrayField, parserArgument, parserArguments)})<#sep>, </#sep></#list></#if>)</#if>;
-            plc4c_utils_list_insert_head_value(${arrayField.name}, _item);
-
-                        <#-- After parsing, update the current position, but only if it's needed -->
-                            <#if arrayField.loopExpression.contains("curPos")>
-            curPos = plc4c_spi_read_get_pos(readBuffer) - startPos;
-                            </#if>
-        }
-                        </#if>
-                    <#--
-                        Convert the list into an array. However if the array is of a primitive
-                        type we have to iterate over it's elements and explicitly cast them.
-                        Otherwise a simple toArray call is fine.
-                    -->
-                        <#--if elementTypeReference.isSimpleTypeReference()>
-        ${helper.getLanguageTypeNameForField(arrayField)}[] ${arrayField.name} = malloc(sizeof(${helper.getLanguageTypeNameForField(arrayField)}) * _${arrayField.name}List.size()];
-        for(int i = 0; i < _${arrayField.name}List.size(); i++) {
-            ${arrayField.name}[i] = (${helper.getLanguageTypeNameForField(arrayField)}) _${arrayField.name}List.get(i);
-        }
-                        <#else>
-        ${helper.getLanguageTypeNameForField(arrayField)}[] ${arrayField.name} = _${arrayField.name}List.toArray(new ${helper.getLanguageTypeNameForField(arrayField)}[0]);
-                        </#if-->
+                    <#-- Arrays with a length or a termination have no C implementation for data-io types: no protocol
+                         generated for C uses one. Stop here instead of emitting code that reads without a bound. -->
+                        <#stop "The C data-io template only supports count arrays; ${type.name}.${arrayField.name} is not one.">
                     </#if>
         *data_item = plc4c_data_create_list_data(${arrayField.name});
 
@@ -171,6 +136,12 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
 
                 // Manual Field (${manualField.name})
                 ${helper.getLanguageTypeNameForField(manualField)} ${manualField.name} = (${helper.getLanguageTypeNameForField(manualField)}) (${helper.toParseExpression(type, manualField, manualField.parseExpression, parserArguments)});
+                    <#-- A helper that returns a pointer has no other way to report that the data did not parse. -->
+                    <#if helper.getLanguageTypeNameForField(manualField)?ends_with("*")>
+                if(${manualField.name} == NULL) {
+                    return PARSE_ERROR;
+                }
+                    </#if>
 
                     <#switch case.name>
                         <#--#case "Time">
@@ -245,10 +216,16 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
                     <#else>
                 *data_item = plc4c_data_create_${case.name?lower_case}_data(${simpleField.type.asStringTypeReference().orElseThrow().sizeInBits}, ${simpleField.name});
                     </#if>
-                <#elseif case.name == "CHAR">
-                *data_item = plc4c_data_create_${case.name?lower_case}_data(*${simpleField.name});
-                <#elseif case.name == "WCHAR">
-                *data_item = plc4c_data_create_${case.name?lower_case}_data(*${simpleField.name});
+                <#elseif (case.name == "CHAR" || case.name == "WCHAR") && simpleField.type.isStringTypeReference()>
+                    <#-- The character is read as a string (decoded into UTF-8) that only this item needed. A
+                         field of one byte is a CHAR, a wider one (a UTF-16 code unit) a WCHAR holding its
+                         character, whatever the case is called (the S7 WCHAR case is a CHAR). -->
+                    <#if simpleField.type.asStringTypeReference().orElseThrow().sizeInBits <= 8>
+                *data_item = plc4c_data_create_char_data(${simpleField.name}[0]);
+                    <#else>
+                *data_item = plc4c_data_create_wchar_data(plc4c_spi_utf8_first_code_point(${simpleField.name}));
+                    </#if>
+                free(${simpleField.name});
                 <#else>
                 *data_item = plc4c_data_create_${case.name?lower_case}_data(${simpleField.name});
                 </#if>

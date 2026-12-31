@@ -29,14 +29,11 @@ import (
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
-	"github.com/apache/plc4x/plc4go/spi/transactions"
 	"github.com/apache/plc4x/plc4go/spi/transports"
-	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
 type Driver struct {
 	_default.DefaultDriver
-	tm                      transactions.RequestTransactionManager
 	awaitSetupComplete      bool
 	awaitDisconnectComplete bool
 
@@ -47,14 +44,13 @@ type Driver struct {
 func NewDriver(_options ...options.WithOption) plc4go.PlcDriver {
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
 	driver := &Driver{
-		tm:                      transactions.NewRequestTransactionManager(1),
 		awaitSetupComplete:      true,
 		awaitDisconnectComplete: true,
 
 		log:      customLogger,
 		_options: _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "s7", "Siemens S7 (Basic)", "tcp", NewTagHandler(_options...))
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "s7", "Siemens S7 (Basic)", S7DefaultTransport, NewTagHandler(_options...))
 	return driver
 }
 
@@ -73,8 +69,11 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 			Msg("We couldn't find a transport for scheme")
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
-	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	driverOptions["defaultTcpPort"] = []string{"102"}
+	// Provide the default ports s7.options declares to the transport, which uses them if the
+	// connection string names none.
+	for key, value := range S7DefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
@@ -115,7 +114,6 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		configuration,
 		driverContext,
 		d.GetPlcTagHandler(),
-		d.tm,
 		driverOptions,
 		append(d._options, options.WithCustomLogger(connectionLog))...,
 	)
@@ -132,9 +130,4 @@ func (d *Driver) SetAwaitSetupComplete(awaitComplete bool) {
 
 func (d *Driver) SetAwaitDisconnectComplete(awaitComplete bool) {
 	d.awaitDisconnectComplete = awaitComplete
-}
-
-func (d *Driver) Close() error {
-	defer utils.StopWarn(d.log)()
-	return d.tm.Close()
 }

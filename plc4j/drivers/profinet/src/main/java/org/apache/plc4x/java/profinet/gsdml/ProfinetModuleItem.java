@@ -24,6 +24,7 @@ import org.w3c.dom.Element;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 
 public class ProfinetModuleItem implements ProfinetDeviceItem {
 
@@ -34,6 +35,8 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
     private ProfinetModuleInfo moduleInfo;
 
     private List<ProfinetVirtualSubmoduleItem> virtualSubmoduleList;
+
+    private boolean hasUseableSubmodules;
 
     public String getId() {
         return id;
@@ -47,7 +50,19 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
         return moduleInfo;
     }
 
+    /**
+     * The submodules of this module.
+     *
+     * @throws UnsupportedOperationException if the module has no {@code VirtualSubmoduleList}. A module that
+     *                                       declares its submodules through {@code UseableSubmodules} (real
+     *                                       submodules) has none, and the driver does not map those yet.
+     */
     public List<ProfinetVirtualSubmoduleItem> getVirtualSubmoduleList() {
+        if (virtualSubmoduleList == null) {
+            throw new UnsupportedOperationException(hasUseableSubmodules
+                ? "GSDML module '" + id + "' declares its submodules through UseableSubmodules, which is not supported yet"
+                : "GSDML module '" + id + "' declares no VirtualSubmoduleList");
+        }
         return virtualSubmoduleList;
     }
 
@@ -57,7 +72,7 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
     }
 
     private static int getLengthSimpleType(String dataType) {
-        ProfinetDataType dt = ProfinetDataType.firstEnumForFieldConversion(dataType.toUpperCase());
+        ProfinetDataType dt = ProfinetDataType.firstEnumForFieldConversion(dataType.toUpperCase(Locale.ROOT));
         if (dt == null) {
             throw new UnsupportedOperationException("Data type " + dataType + " not supported");
         }
@@ -66,7 +81,7 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
 
     public Integer getInputDataLength() {
         int length = 0;
-        for (ProfinetVirtualSubmoduleItem module : this.virtualSubmoduleList) {
+        for (ProfinetVirtualSubmoduleItem module : getVirtualSubmoduleList()) {
             if (module.getIoData() != null && module.getIoData().getInput() != null) {
                 for (ProfinetIoDataInput inputIoData : module.getIoData().getInput()) {
                     for (ProfinetDataItem dataItem : inputIoData.getDataItemList()) {
@@ -80,7 +95,7 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
 
     public Integer getOutputDataLength() {
         int length = 0;
-        for (ProfinetVirtualSubmoduleItem module : this.virtualSubmoduleList) {
+        for (ProfinetVirtualSubmoduleItem module : getVirtualSubmoduleList()) {
             if (module.getIoData() != null && module.getIoData().getOutput() != null) {
                 for (ProfinetIoDataOutput outputIoData : module.getIoData().getOutput()) {
                     for (ProfinetDataItem dataItem : outputIoData.getDataItemList()) {
@@ -94,12 +109,13 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
 
     static ProfinetModuleItem fromXml(Element element) throws IOException {
         ProfinetModuleItem result = new ProfinetModuleItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ID" -> result.id = property.string();
                 case "ModuleIdentNumber" -> result.moduleIdentNumber = property.string();
                 case "ModuleInfo" -> result.moduleInfo = property.object(ProfinetModuleInfo::fromXml);
                 case "VirtualSubmoduleList" -> result.virtualSubmoduleList = property.wrappedList(ProfinetVirtualSubmoduleItem::fromXml);
+                case "UseableSubmodules" -> result.hasUseableSubmodules = true;
                 default -> {
                     // Not used by the driver.
                 }

@@ -51,7 +51,9 @@ public class FieldReaderFactory {
 
     /**
      * In some protocols a long value is used as length, but we simply can't address that many bytes,
-     * so we simply cast it down to int as on java we couldn't even read more bytes as MAX-INT.
+     * so a length past the end of a byte based input fails with a {@code BufferUnderflowException} before
+     * anything is read; for other buffers it is cast down to int as on java we couldn't even read more
+     * bytes as MAX-INT.
      *
      * @param dataReader the dataReader used to retrieve this field
      * @param length     the length of the array
@@ -61,7 +63,25 @@ public class FieldReaderFactory {
      * @throws BufferException if something went wrong parsing
      */
     public static <T> List<T> readLengthArrayField(DataReader<T> dataReader, long length, WithOption... options) throws BufferException {
-        return new FieldReaderArray<T>().readArrayFieldLength(dataReader, (int) length, options);
+        return new FieldReaderArray<T>().readArrayFieldLength(dataReader, length, options);
+    }
+
+    /**
+     * Reads an mspec {@code [array byte ...]} field. Its {@code count} and its {@code length} both give
+     * the number of bytes. The size is often a field read from the wire, so a negative size, or one whose
+     * number of bits does not fit an int, fails like any other size beyond the input.
+     *
+     * @param readBuffer the buffer to read from
+     * @param numBytes   the number of bytes to read
+     * @param options    optional read args
+     * @return the bytes read
+     * @throws BufferException if the size is negative or too large, or the input is too short
+     */
+    public static byte[] readByteArrayField(ReadBuffer readBuffer, long numBytes, WithOption... options) throws BufferException {
+        if (numBytes < 0 || numBytes > Integer.MAX_VALUE / 8) {
+            throw new BufferException("Byte array size " + numBytes + " is out of range");
+        }
+        return readBuffer.readBits((int) numBytes * 8, options);
     }
 
     public static <T> List<T> readTerminatedArrayField(DataReader<T> dataReader, Supplier<Boolean> termination, WithOption... options) throws BufferException {

@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_SINGLE_COMMAND(address uint32, sco SingleCo
 		Sco:                                  sco,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -252,6 +253,13 @@ func (m *_InformationObjectWithoutTime_SINGLE_COMMAND) parse(ctx context.Context
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_SINGLE_COMMAND"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_SINGLE_COMMAND")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_SINGLE_COMMAND")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

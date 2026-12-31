@@ -20,6 +20,7 @@
 package org.apache.plc4x.codegeneration.language.java;
 
 import org.apache.plc4x.codegeneration.language.java.generators.ComplexTypeGenerator;
+import org.apache.plc4x.codegeneration.language.java.generators.ConfigurationGenerator;
 import org.apache.plc4x.codegeneration.language.java.generators.ConstantsTypeGenerator;
 import org.apache.plc4x.codegeneration.language.java.generators.DataIoGenerator;
 import org.apache.plc4x.codegeneration.language.java.generators.EnumGenerator;
@@ -30,6 +31,7 @@ import org.apache.plc4x.plugins.codegenerator.language.mspec.model.definitions.D
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.definitions.DefaultDiscriminatedComplexTypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.definitions.DefaultEnumTypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.terms.DefaultBooleanLiteral;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpecs;
 import org.apache.plc4x.plugins.codegenerator.types.definitions.ConstantsTypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.types.definitions.TypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationException;
@@ -46,6 +48,11 @@ public class JavaLanguageOutput implements LanguageOutput {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(JavaLanguageOutput.class);
 
+    /**
+     * The output flavor that generates the configuration classes from the protocol's options specification.
+     */
+    public static final String CONFIGURATION_FLAVOR = "configuration";
+
     private final Formatter formatter = new Formatter();
 
     @Override
@@ -61,13 +68,46 @@ public class JavaLanguageOutput implements LanguageOutput {
             // Generates additional properties to save values of reserved fields for the case that the value differs from the expected value.
             "generate-properties-for-reserved-fields",
             // Map containing the type-names for external types.
-            "externalTypes"));
+            "externalTypes",
+            // Output flavor "configuration": the package of each driver's configuration classes, by driver code.
+            "configurationPackages",
+            // Output flavor "configuration": the simple name of a driver's configuration class, by driver code,
+            // where it is not <Code>Configuration. Drivers naming the same class share it.
+            "configurationClassNames",
+            // Output flavor "configuration": a hand-written class the transport configuration of a transport code
+            // extends instead of the transport's own configuration class (it has to extend that one).
+            "transportConfigurationBases",
+            // Output flavor "configuration": the hand-written class a driver's configuration class extends, by
+            // driver code.
+            "configurationSuperclasses",
+            // Output flavor "configuration": the Java type and the ConfigurationParameterConverter of a string
+            // option a converter turns into another type, each by option name.
+            "configurationValueTypes",
+            "configurationConverters",
+            // Output flavor "configuration": the prefix of a driver's transport configuration classes and of its
+            // <Prefix>Transports class, by driver code, where it is not <Code>.
+            "configurationClassPrefixes"));
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public void generate(File outputRootDir, String version, String languageName, String protocolName, String outputFlavor, Map<String, TypeDefinition> types, Map<String, Object> options) throws GenerationException {
         Map<String, String> externalTypes = (Map<String, String>) options.get("externalTypes");
+
+        // The "configuration" flavor generates the configuration classes from the protocol's options
+        // specification (<protocol>.options beside the mspec) instead of the protocol's types.
+        if (CONFIGURATION_FLAVOR.equals(outputFlavor)) {
+            new ConfigurationGenerator(outputRootDir, protocolName, externalTypes,
+                (Map<String, String>) options.get("configurationPackages"),
+                (Map<String, String>) options.get("configurationClassNames"),
+                (Map<String, String>) options.get("transportConfigurationBases"),
+                (Map<String, String>) options.get("configurationSuperclasses"),
+                (Map<String, String>) options.get("configurationValueTypes"),
+                (Map<String, String>) options.get("configurationConverters"),
+                (Map<String, String>) options.get("configurationClassPrefixes"))
+                .generate(OptionsSpecs.load(protocolName, getClass().getClassLoader()));
+            return;
+        }
 
         String targetPackage = (String) options.getOrDefault("package", "org.apache.plc4x." + languageName + "." + protocolName.replace("-", "") + "." + outputFlavor.replace("-", ""));
         File outputDirectory = new File(outputRootDir, targetPackage.replace('.', '/'));
@@ -138,7 +178,7 @@ public class JavaLanguageOutput implements LanguageOutput {
 
     @Override
     public List<String> supportedOutputFlavors() {
-        return Arrays.asList("read-write", "read-only", "passive");
+        return Arrays.asList("read-write", "read-only", "passive", CONFIGURATION_FLAVOR);
     }
 
     protected void outputGenerationPlan(Map<String, TypeDefinition> types) {

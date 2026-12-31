@@ -20,14 +20,8 @@
 package cbus
 
 import (
-	"reflect"
-	"strconv"
-
 	"github.com/rs/zerolog"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
 
-	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
@@ -48,58 +42,42 @@ type Configuration struct {
 	MonitoredApplication2 byte
 }
 
+// ParseFromOptions reads the connection options out of a parsed connection string.
+//
+// What the options are called, their types, ranges and defaults is declared in c-bus.options and read by
+// the generated ParseCBusOptions (cbus_options.go); only the names and values written there are taken.
 func ParseFromOptions(log zerolog.Logger, options map[string][]string) (Configuration, error) {
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
 	reader := spiOptions.NewOptionReader(log, options)
+	// traceEnabled is read where the connection is made, as in every driver.
+	reader.Ignore("traceEnabled")
 	defer reader.ReportUnknown("c-bus")
 
-	titleOptions(options)
-	configuration := createDefaultConfiguration()
-	reflectConfiguration := reflect.ValueOf(&configuration).Elem()
-	for i := 0; i < reflectConfiguration.NumField(); i++ {
-		field := reflectConfiguration.Type().Field(i)
-		key := field.Name
-		if optionValue := reader.Get(key); optionValue != "" {
-			switch field.Type.Kind() {
-			case reflect.Uint8:
-				parseUint, err := strconv.ParseUint(optionValue, 0, 8)
-				if err != nil {
-					return Configuration{}, errors.Wrapf(err, "Error parsing %s", key)
-				}
-				reflectConfiguration.FieldByName(key).SetUint(parseUint)
-			case reflect.Bool:
-				parseBool, err := strconv.ParseBool(optionValue)
-				if err != nil {
-					return Configuration{}, errors.Wrapf(err, "Error parsing %s", key)
-				}
-				reflectConfiguration.FieldByName(key).SetBool(parseBool)
-			default:
-				return configuration, errors.Errorf("%s not yet supported", field.Type.Kind())
+	parsed, err := ParseCBusOptions(reader)
+	if err != nil {
+		// The generated parser stops at the value it refuses; the declared options after it were not
+		// read, and reporting them as not known on top of the refusal would be wrong. An option plc4go
+		// does not have is still reported.
+		for _, declaration := range CBusOptionsDeclarations {
+			if declaration.NotHere == "" {
+				reader.Ignore(declaration.Name)
 			}
 		}
+		return Configuration{}, err
 	}
-	return configuration, nil
-}
-
-func titleOptions(options map[string][]string) {
-	caser := cases.Title(language.AmericanEnglish)
-	for key, value := range options {
-		options[caser.String(key)] = value
-	}
-}
-
-func createDefaultConfiguration() Configuration {
 	return Configuration{
-		Exstat:   true,
-		LocalSal: true,
-		Idmon:    true,
-		Monitor:  true,
-		Smart:    true,
-		Srchk:    true,
-		Connect:  true,
-
-		MonitoredApplication1: 0xFF,
-		MonitoredApplication2: 0xFF,
-	}
+		Srchk:                 parsed.Srchk,
+		Exstat:                parsed.Exstat,
+		Pun:                   parsed.Pun,
+		LocalSal:              parsed.LocalSal,
+		Pcn:                   parsed.Pcn,
+		Idmon:                 parsed.Idmon,
+		Monitor:               parsed.Monitor,
+		Smart:                 parsed.Smart,
+		XonXoff:               parsed.XonXoff,
+		Connect:               parsed.Connect,
+		MonitoredApplication1: parsed.MonitoredApplication1,
+		MonitoredApplication2: parsed.MonitoredApplication2,
+	}, nil
 }

@@ -304,6 +304,13 @@ func (m *_TriggerControlDataLabel) parse(ctx context.Context, readBuffer utils.R
 	if pullErr := readBuffer.PullContext("TriggerControlDataLabel"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for TriggerControlDataLabel")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("TriggerControlDataLabel")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -325,6 +332,11 @@ func (m *_TriggerControlDataLabel) parse(ctx context.Context, readBuffer utils.R
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'language' field"))
 	}
 	m.Language = language
+
+	// Validation
+	if !(bool(bool((commandTypeContainer.NumBytes()) >= (4))) || bool((bool(bool((triggerControlOptions.GetLabelType()) == (TriggerControlLabelType_LOAD_DYNAMIC_ICON))) && bool(bool((commandTypeContainer.NumBytes()) >= (3)))))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a label is shorter than its group, options, action selector and language"})
+	}
 
 	data, err := readBuffer.ReadByteArray("data", int((int32(commandTypeContainer.NumBytes()) - int32((utils.InlineIf((bool((triggerControlOptions.GetLabelType()) != (TriggerControlLabelType_LOAD_DYNAMIC_ICON))), func() any { return int32((int32(4))) }, func() any { return int32((int32(3))) }).(int32))))))
 	if err != nil {

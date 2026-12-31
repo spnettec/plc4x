@@ -22,11 +22,9 @@ package modbus
 import (
 	"context"
 	"encoding/binary"
-	"math"
 	"runtime/debug"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	"github.com/rs/zerolog"
 
@@ -42,9 +40,9 @@ import (
 )
 
 type Writer struct {
-	transactionIdentifier int32
-	configuration         Configuration
-	messageCodec          spi.MessageCodec
+	transactionIdentifiers *transactionIdentifierGenerator
+	configuration          Configuration
+	messageCodec           spi.MessageCodec
 	// tm is the connection's request transaction manager. A write request is cut into one request
 	// per tag by the interceptor, which hands them all to the writer at once - so this is what
 	// keeps a multi-tag write from putting every one of them on the wire together.
@@ -58,11 +56,11 @@ type Writer struct {
 func NewWriter(configuration Configuration, messageCodec spi.MessageCodec, tm transactions.RequestTransactionManager, _options ...options.WithOption) *Writer {
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
 	return &Writer{
-		transactionIdentifier: 0,
-		configuration:         configuration,
-		messageCodec:          messageCodec,
-		tm:                    tm,
-		log:                   customLogger,
+		transactionIdentifiers: extractTransactionIdentifierGenerator(_options...),
+		configuration:          configuration,
+		messageCodec:           messageCodec,
+		tm:                     tm,
+		log:                    customLogger,
 	}
 }
 
@@ -148,9 +146,8 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 		var pdu readWriteModel.ModbusPDU
 		switch modbusTag.TagType {
 		case Coil:
-			// Every coil write, one coil or many, goes out as FC 0x0F. plc4j's
-			// getWriteRequestPdu builds a WriteMultipleCoilsRequest for all of them; FC 0x05
-			// appears only in the response validation, for a device that answers with it.
+			// A coil write goes out as FC 0x0F, as plc4j's getWriteRequestPdu builds it, unless
+			// the single-coil-write option asks for FC 0x05 for a write of exactly one coil.
 			data, err := serializeCoils(value, byteOrder)
 			if err != nil {
 				deliver(nil, errors.Wrap(err, "error serializing value"))
@@ -163,10 +160,21 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 				deliver(nil, errors.Errorf("number of values (%d bytes) doesn't match the number of addressed coils (%d)", len(data), modbusTag.Quantity))
 				return
 			}
-			pdu = readWriteModel.NewModbusPDUWriteMultipleCoilsRequest(
-				modbusTag.Address,
-				modbusTag.Quantity,
-				data)
+			if m.configuration.singleCoilWrite && modbusTag.Quantity == 1 && (!value.IsList() || len(value.GetList()) == 1) {
+				// FC 0x05 encodes ON as 0xFF00 and OFF as 0x0000; the coil's state is the lowest
+				// bit of the payload FC 0x0F would have carried. Only a write of exactly one value
+				// goes this way, as in plc4j.
+				coilValue := uint16(0x0000)
+				if data[0]&0x01 != 0 {
+					coilValue = 0xFF00
+				}
+				pdu = readWriteModel.NewModbusPDUWriteSingleCoilRequest(modbusTag.Address, coilValue)
+			} else {
+				pdu = readWriteModel.NewModbusPDUWriteMultipleCoilsRequest(
+					modbusTag.Address,
+					modbusTag.Quantity,
+					data)
+			}
 		case HoldingRegister, ExtendedRegister:
 			// The quantity a register write announces is the number of registers the tag covers,
 			// while the byte count is the length of the payload. A payload that isn't exactly that
@@ -234,17 +242,13 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 			deliver(nil, err)
 		}
 
-		// Calculate a new unit identifier
-		transactionIdentifier := atomic.AddInt32(&m.transactionIdentifier, 1)
-		if transactionIdentifier > math.MaxUint8 {
-			transactionIdentifier = 0
-			atomic.StoreInt32(&m.transactionIdentifier, 0)
-		}
+		// Calculate a new transaction identifier
+		transactionIdentifier := m.transactionIdentifiers.next()
 
 		// Assemble the finished ADU. Which one that is depends on the flavor the connection
 		// speaks - the TCP one carries the transaction identifier, the RTU one a CRC.
 		adus := m.configuration.adus()
-		requestAdu := adus.buildRequest(uint16(transactionIdentifier), modbusTag.resolveUnitId(m.configuration.unitIdentifier), pdu)
+		requestAdu := adus.buildRequest(transactionIdentifier, modbusTag.resolveUnitId(m.configuration.unitIdentifier), pdu)
 
 		// Send the ADU over the wire, once the requests ahead of it have been answered. A write
 		// request of several tags arrives here as one sub-write per tag, all of them at once

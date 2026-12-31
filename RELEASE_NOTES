@@ -5,6 +5,50 @@
 New Features
 ------------
 
+- plc4j IEC 60870-5-104: the ack-threshold connection option (default
+  8), the acknowledgement window ('w'), as plc4go has it: the driver
+  sends an S-format acknowledgement every that many I-format frames;
+  it acknowledged every eighth whatever the connection string said.
+
+- plc4net: PlcDriverManager.Logger hands a logger to every driver
+  it holds that has none of its own (ILoggingPlcDriver, which
+  DriverBase implements), so the connection-string warnings reach
+  an application that connects through the manager.
+
+- plc4net: a connection-string option that neither the driver
+  reads nor the transport in use declares is reported with a
+  warning, as in plc4go and plc4j ("Connection string option
+  unit-identifier is not known to driver modbus-tcp and is
+  ignored", with a suggestion when a known option is close; an
+  option of another transport is named as such). It was ignored
+  without a word, so a misspelt or old name, such as
+  unit-identifier for default-unit-identifier, left the default
+  in place. An option given twice is reported as not unique. The
+  warnings go to the new DriverBase.Logger, which a connection
+  the driver opens also logs to unless it has a logger of its
+  own.
+- plc4go: the udp transport reads udp.local-port, the local port
+  it binds, as the plc4j and plc4net udp transports do (0 binds an
+  ephemeral port). It also replaces the port a driver asks for
+  (BACnet/IP: 47808).
+- plc4go S7: the read-timeout-ms connection option (default 10000)
+  bounds each request the driver sends (read, write, the UserData
+  requests of browsing, subscriptions and the SZL probe, and the
+  ping), and twice its value the COTP and S7 connection setup, as
+  in plc4j. It counts from when a request is sent, not while it
+  waits for a free parallel job. A request or connect whose context
+  has a deadline keeps that deadline. Before, a request without a
+  deadline waited up to the codec's 60 seconds for an answer. As
+  plc4go now reads the option, read-timeout-ms=0 (or a value that
+  is not a positive number) fails the connect; before, plc4go
+  ignored the option with a warning.
+
+- plc4go S7: the cotp.local-device-group and
+  cotp.remote-device-group connection options (PG_OR_PC, OS,
+  OTHERS) set the device group of the calling and the called
+  TSAP, as in plc4j. The defaults, OTHERS and PG_OR_PC, give the
+  TSAPs plc4go always used; the options were ignored before.
+
 - plc4go ADS: a discovered device's attributes carry the names
   plc4j gives them: host-name, twin-cat-version, fingerprint.
   The camelCase names used before (hostName, twinCatVersion)
@@ -31,8 +75,322 @@ New Features
   connection option, as in plc4j. It defaults to 4 seconds,
   plc4j's default; it was a fixed 5 seconds before.
 
+- plc4j ADS: connects to TwinCAT 2 devices, as plc4go does. A
+  device whose device info reports major version 2 is not asked
+  for the online change counter, which only TwinCAT 3 has (the
+  connection failed with "Error reading online version
+  number"); program downloads are still noticed through the
+  symbol version. Symbols and struct members of a primitive
+  type TwinCAT 2 leaves out of its data type table (INT16,
+  BOOL, REAL and the like) resolve instead of failing with a
+  NullPointerException.
+
+- plc4go Firmata: the connection options are read by code
+  generated from firmata.options, as in plc4j. request-timeout-ms
+  ends at 2147483647 ms, as plc4j's int does; it took up to
+  4294967295 before. Name and default are unchanged.
+
+- plc4j Firmata: the configuration classes are generated from
+  firmata.options. A FirmataConfiguration created with new has
+  the declared default request-timeout-ms 10000 instead of 0,
+  and has a toString(). Option names, defaults, parsing and the
+  website table are unchanged.
+
+- plc4go AB-ETH: the connection options are read by code
+  generated from ab-eth.options, as in plc4j. request-timeout-ms
+  ends at 2147483647 ms, as plc4j's int does; it took up to
+  4294967295 before. Names, defaults and the station range are
+  unchanged.
+
+- plc4j AB-ETH: the configuration classes are generated from
+  ab-eth.options. An AbEthConfiguration created with new has the
+  declared default request-timeout-ms 10000 instead of 0, and
+  has a toString(). Option names, defaults, parsing and the
+  website table are unchanged.
+
+- plc4go UMAS: the connection options are read by code generated
+  from umas.options, as in plc4j. request-timeout-ms ends at
+  2147483647 ms, as plc4j's int does; it took up to 4294967295
+  before. Names, defaults and the other ranges are unchanged.
+
+- plc4j UMAS: the configuration classes are generated from
+  umas.options. A UmasConfiguration created with new has the
+  declared defaults (request-timeout-ms 4000, max-frame-size
+  65535) instead of 0 and 0. Option names, defaults and parsing
+  are otherwise unchanged.
+
+- plc4go SLMP: the connection options are read by code generated
+  from slmp.options, as in plc4j. request-timeout-ms ends at
+  2147483647 ms, as plc4j's int does; it took up to 4294967295
+  before. Names, defaults and the other ranges are unchanged.
+
+- plc4j SLMP: the configuration classes are generated from
+  slmp.options. An SlmpConfiguration created with new has the
+  declared default request-timeout-ms 5000 instead of 0. Option
+  names, defaults, parsing and the website table are unchanged.
+
+- plc4j ADS: the configuration classes are generated from
+  ads.options. AdsConfiguration has getRequestTimeout() and
+  setRequestTimeout(); getTimeoutRequest() and setTimeoutRequest()
+  still work and are deprecated. Its toString() says
+  requestTimeout instead of timeoutRequest and also shows
+  max-data-type-table-depth. An AdsConfiguration created with
+  new has the declared defaults (request-timeout-ms 4000,
+  max-data-type-table-depth 20, load-symbol-and-data-type-tables
+  true) instead of 0, 0 and false. The driver accepts the test
+  transport, as every generated driver does. The converter class
+  is AdsConfigurationBase.AmsNetIdConverter now: source that
+  names AdsConfiguration.AmsNetIdConverter still compiles, code
+  compiled against the old class has to be recompiled. Option
+  names, defaults and parsing are otherwise unchanged.
+
+- plc4go ADS: the connection options are read by code generated
+  from ads.options, as in plc4j. The camel-case spellings
+  sourceAmsNetId, sourceAmsPort, targetAmsNetId, targetAmsPort,
+  requestTimeoutMs and loadSymbolAndDataTypeTables, which plc4j
+  never read, still work and are deprecated: each logs a warning
+  naming the declared spelling (source-ams-net-id, ...), and they
+  will be removed in a later release. request-timeout-ms ends at
+  2147483647 ms (about 25 days), as in plc4j; it took up to
+  4294967295 before. When an option's value is refused, the
+  options declared after it are logged as not known on that
+  failing connection, as in every driver whose options are
+  generated; before, every option was read before any was
+  checked.
+
+- plc4go EIP, Logix: the connection options are read by code
+  generated from eip.options, as in plc4j. The camel-case
+  spellings bigEndian, forceUnconnectedOperation,
+  communicationPath and connectionSerialNumber, which plc4j never
+  read, still work and are deprecated: each logs a warning naming
+  the declared spelling (big-endian, ...), and they will be removed
+  in a later release.
+
+- plc4go EIP, Logix: how long a read or write waits for the
+  device can be set with the request-timeout-ms connection option,
+  as in plc4j. It defaults to 10 seconds, plc4j's default; before,
+  the option was ignored and a request waited 60 seconds. The
+  timeout starts when the request is sent, not while it waits
+  behind another; a caller's context with a deadline of its own
+  keeps that deadline instead, as in the Modbus driver. Each
+  request of the connect handshake waits at most the request
+  timeout and the handshake as a whole five times it, as in plc4j;
+  before, each waited up to 60 seconds.
+
+- plc4j, plc4go Modbus: the single-coil-write connection option
+  (default false) writes exactly one coil with function code 0x05
+  (write single coil) instead of 0x0F, for devices that do not
+  implement 0x0F. A write of several coils still uses 0x0F.
+
+- plc4go: plc4go.ShutdownSharedResources(ctx) stops the
+  resources plc4go shares across driver managers, drivers and
+  connections (today the request transaction managers' shared
+  executor) and waits for them until ctx ends. Requests still
+  waiting for the executor fail with
+  transactions.ErrSharedExecutorShutdown; connections stay
+  usable and their next request starts the executor again. It
+  is safe to call concurrently, more than once and before
+  plc4go was used.
+
+- plc4go OPC UA: the driver connects with security policy
+  Basic256Sha256, Aes128_Sha256_RsaOaep or Aes256_Sha256_RsaPss
+  and message-security SIGN_ENCRYPT (the default) or SIGN, as
+  plc4j does (tested against Eclipse Milo). Every message is
+  signed, and encrypted with SIGN_ENCRYPT, and every message
+  received is verified; the session is signed both ways; a
+  username login sends its password encrypted inside the
+  encrypted channel. Messages larger than a chunk are sent and
+  received in several chunks, within the limits Hello and
+  Acknowledge settle, also with security policy None. The
+  channel is renewed with new keys. The client certificate and
+  key come from tls.keystore, a PEM file (plc4j reads PKCS#12);
+  without it they are generated, and kept in cert-directory when
+  that is set. channel-lifetime-ms and min-channel-lifetime-ms
+  are read as in plc4j.
+
+- plc4py Modbus: reads the connection options of plc4j and plc4go,
+  with their names, defaults and accepted values, through code
+  generated from modbus.options: default-unit-identifier,
+  default-payload-byte-order, request-timeout-ms and
+  single-coil-write (see Incompatible changes for what this means
+  for existing connection strings). An option the driver does not
+  know is reported with a warning. ping-address,
+  max-coils-per-request and max-registers-per-request are not
+  read yet (plc4py has no ping and no read optimizer).
+
+- plc4net Modbus (modbus-tcp, modbus-rtu, modbus-ascii): reads its
+  connection options through code generated from modbus.options,
+  with the names, defaults and accepted values of plc4j and plc4go.
+  Compared with the unreleased driver before: unit-identifier and
+  request-timeout are no longer read (use default-unit-identifier
+  and request-timeout-ms); default-unit-identifier accepts 0 to 255
+  for RTU and ASCII too (a request to an address outside 1 to 247 is
+  still refused there); default-payload-byte-order must be written
+  exactly as listed (BIG_ENDIAN, not big_endian); whole numbers take
+  digits only, and an empty value means the default. One coil is
+  now written with 0x0F, as in plc4j and plc4go; single-coil-write=true
+  writes it with 0x05 and reports a wrong echo as REMOTE_ERROR.
+  ping-address still defaults to holding-register:1:INT (plc4net
+  cannot read a holding register as BOOL yet), and tls-psk is not
+  available.
+
+- plc4j, plc4go KNXnet/IP: the nat-mode connection option
+  (true or false, default false): with nat-mode=true the search,
+  connect, connection-state and disconnect requests name 0.0.0.0:0
+  as the client's endpoint, so a gateway behind a NAT router
+  answers to the address and port the requests came from.
+
+- plc4net S7: the controller-type connection option (ANY, S7_200,
+  S7_300, S7_400, S7_1200, S7_1500, LOGO; default ANY) is read, as
+  in plc4j and plc4go; it was ignored with a warning. With LOGO the
+  driver works from a pdu-size of 480 when pdu-size is 1024 (so it
+  asks for a PDU of 496 bytes, see below), and
+  with S7_200 or LOGO it refuses the UserData services (block
+  list, buffered alarms, alarm and cyclic subscriptions) without
+  sending a request, as plc4j and plc4go do. plc4net does not
+  identify the controller, so with ANY those services stay
+  available and the CPU answers.
+
+- plc4net S7: reads its connection options through code generated
+  from s7.options, as plc4j and plc4go do, with their names,
+  defaults and accepted values. A refused value is reported with
+  plc4go's message ("pdu-size must be a whole number from 0 to
+  65535. Was 70000"). subscription-polling-interval-ms and
+  ping-address, which only plc4net has, are declared there as
+  such; ha-heartbeat-interval-ms and ha-failover-timeout-ms are
+  not available (plc4net has no S7H connection).
+
+
 Incompatible changes
 --------------------
+
+- plc4j ADS: the public constructor of AdsSubscriptionHandle takes
+  the resolved tag instead of the data type and the symbol handle,
+  and a symbolic subscription with
+  load-symbol-and-data-type-tables=false is refused at once with
+  INVALID_ADDRESS, as reads and writes of a symbolic address
+  already were; use a direct address there.
+
+- plc4j: a connection-string option of a driver whose options come
+  from an options specification (Modbus, EIP, S7, ADS, KNXnet/IP,
+  SLMP, UMAS, AB-ETH, Firmata, C-Bus, BACnet/IP, IEC 60870-5-104)
+  takes only the values plc4go takes, and getConnection fails with
+  a PlcConnectionException before a transport is created ("Option
+  'default-unit-identifier' must be a whole number from 0 to 255,
+  but was '256'"). A boolean is true or false in any case (before,
+  1, yes or on silently meant false); a number is ASCII digits
+  within the option's range, with a sign only where the range
+  allows a negative value (before, any 32-bit number, a "+" and
+  non-ASCII digits were taken); a string with values is one of
+  them in any case and is stored as the specification writes it;
+  an enum is one of its values as written. An empty value (?name=
+  or a bare ?name) is the option's default, as in plc4go; before,
+  it failed with a NullPointerException, for every driver. Values
+  refused now that were taken before:
+  - Modbus TCP/RTU/ASCII: default-unit-identifier outside 0..255,
+    request-timeout-ms below 1, max-coils-per-request and
+    max-registers-per-request outside 0..65535, single-coil-write
+    other than true/false.
+  - EIP/Logix: backplane and slot outside -128..127 (they were cut
+    to a byte), connection-serial-number outside 0..65535,
+    request-timeout-ms below 1, big-endian and
+    force-unconnected-operation other than true/false.
+  - S7: pdu-size, max-amq-caller, max-amq-callee outside 0..65535,
+    read-timeout-ms below 1, ha-heartbeat-interval-ms and
+    ha-failover-timeout-ms below 1 (s7.options gives them the range
+    now; 0 failed only when the S7H connection was opened). A
+    controller-type, cotp.local-device-group or
+    cotp.remote-device-group that is not one of its values was
+    refused before too, with an unchecked
+    IllegalArgumentException; it is a PlcConnectionException now.
+  - ADS: target-ams-port and source-ams-port outside 0..65535,
+    max-data-type-table-depth outside 1..65535,
+    request-timeout-ms below 1, load-symbol-and-data-type-tables other
+    than true/false.
+  - KNXnet/IP: group-address-num-levels outside 1..3,
+    request-timeout-ms below 1, nat-mode other than true/false, and a
+    connection-type other than LINK_LAYER, RAW or BUSMONITOR (it
+    failed only when the connection was opened); connection-type is
+    stored in upper case.
+  - SLMP: monitoring-timer outside 0..65535 and request-timeout-ms
+    below 1 are refused when the connection string is read; before,
+    the connection refused them when it connected (it still does for
+    a configuration built in code).
+  - UMAS: unit-identifier outside 0..255, max-frame-size outside
+    4..65535, request-timeout-ms below 1.
+  - AB-ETH: station outside 0..255, request-timeout-ms below 1.
+  - Firmata: request-timeout-ms below 1.
+  - C-Bus: srchk other than true/false (it meant false before).
+  - IEC 60870-5-104: request-timeout-ms below 1, ack-threshold outside
+    1..32767.
+  Options of hand-written configuration classes (transports such as
+  tcp and serial, OPC UA and the other drivers) are read as before.
+
+- plc4py UMAS: the unit identifier is read from unit-identifier
+  and defaults to 0, as in plc4j and plc4go (it was read from
+  unit_identifier and defaulted to 1). unit_identifier is still
+  accepted, with a deprecation warning. A connection that set
+  neither now talks to unit 0. Options the driver does not read
+  are reported with a warning, and a value that does not fit a
+  byte is refused.
+
+- plc4py Modbus: the driver registers under the protocol code
+  modbus-tcp, as in plc4j and plc4go (modbus-tcp://host or
+  modbus-tcp:tcp://host). The code modbus it used before still
+  finds it, with a deprecation warning, and will be removed in
+  a later release.
+
+- plc4py: connection-string options are split as plc4go and
+  plc4j split them. A bare option (?flag) has an empty value,
+  which means the option's default; before, it made plc4py drop
+  every option of the connection string without a word, or fail
+  with an IndexError when it came last. The first of a repeated
+  option counts and is reported as not unique (the last one
+  counted). Names and values are percent-decoded, a value keeps
+  every "=" after the first, and a host name with a hyphen
+  (plc-1.local) is read whole (it was cut at the hyphen and the
+  rest taken for an option).
+- plc4j S7: S7Configuration and S7CotpTransportConfiguration are
+  generated from s7.options, with the same names, options,
+  defaults and getters. Their fields are private (they were
+  protected), the transport configuration has setters, and the
+  driver also accepts the test transport every generated plc4j
+  driver accepts for unit tests.
+- plc4j S7: without cotp.tpdu-size, the COTP connection request
+  asks for the smallest TPDU size of 128 to 8192 bytes that
+  holds pdu-size, and the setup communication asks for that TPDU
+  size minus 16 bytes, as plc4go does and plc4j did before
+  1.0.0. By default (pdu-size=1024) the driver now asks for TPDU
+  1024 and PDU 1008; 1.0.0 asked for TPDU 8192 and PDU 1024 (a
+  PLC that granted 1024 and confirmed a TPDU of 1024 bytes got
+  full PDUs that did not fit into one TPDU). pdu-size=240, 480,
+  960, 1920 ask for TPDU 256, 512, 1024, 2048 and PDU 240, 496,
+  1008, 2032 (they were TPDU 8192 and the PDU as given); a LOGO
+  at the default asks for TPDU 512 and PDU 496 (was 8192 and
+  480); above 8192 it asks for TPDU 8192 and PDU 8176. The PLC
+  still decides the PDU size in its answer. With cotp.tpdu-size
+  given, the driver sends that TPDU size and pdu-size as it is,
+  as before. cotp.tpdu-size defaults to 0, meaning not set
+  (CotpTransportConfiguration.getTpduSize() gives the size that
+  is asked for), and the COTP transport no longer writes the
+  TPDU size the PLC confirms into its configuration
+  (CotpTransportInstance.getNegotiatedTpduSize()). DriverBase
+  reads the driver's configuration before it creates the
+  transport instance, and calls the new configureTransport
+  between the two.
+
+- plc4py Modbus: the options unit_identifier and byte_order are
+  deprecated; they still work, with a warning, and the plc4j and
+  plc4go names default-unit-identifier and
+  default-payload-byte-order win when both are given. Values are
+  checked as plc4j and plc4go check them: a unit identifier
+  outside 0..255 or that is no number is refused when the
+  connection string is read (before, it failed when the first
+  request was sent).
+- plc4py Modbus: a read or write waits for the device's answer for
+  request-timeout-ms, by default 5 seconds as in plc4j and plc4go;
+  it was a fixed 10 seconds for reads and 15 seconds for writes.
+  Set request-timeout-ms for a device that answers more slowly.
 
 - YOFC's PROFINET GSDML readers and event-pump XML configuration use the JDK XML
   parser. Event-pump JSON uses plc4j-spi-utils and YAML uses snakeyaml-engine;
@@ -50,10 +408,1448 @@ Incompatible changes
   bind; drivers in OSGi now resolve transports through the
   service registry (see Bug Fixes). This also drops the
   transports-api bundle's requirement on an SCR implementation.
+- plc4go OPC UA: allow-unverified-security-policies has no
+  effect any more: Basic256Sha256, Aes128_Sha256_RsaOaep and
+  Aes256_Sha256_RsaPss need no opt-in, as they verify every
+  message now, and Basic128Rsa15 and Basic256, which the option
+  let through unverified before, are refused (they need RSA
+  PKCS #1 v1.5 encryption or SHA-1 signatures). tls.keystore is
+  a PEM file with the client certificate and its unencrypted RSA
+  key; tls.keystore-password is not used. The channel lifetime
+  asked for is an hour, as in plc4j, not ten hours. The
+  generated client certificate carries keyCertSign, which a
+  server asks of a self-signed certificate.
+- plc4go OPC UA: a username login encrypts the password with the
+  algorithm of the security policy of the server's user token
+  policy (or of the endpoint, when the token policy names none),
+  as plc4j does, and names that algorithm in the token; before, it
+  always used RSA-OAEP with SHA-1. A user token policy with
+  security policy None now has the password sent unencrypted, and
+  only with allow-insecure-credentials=true; without it the
+  connection fails. A user token policy with Basic128Rsa15 is not
+  supported. The trace log of a message sent names its type, not
+  its content, so such a password does not reach the log.
+- plc4j OPC UA: a server certificate pinned with
+  server-certificate-file is trusted only within its validity
+  period, as plc4go and a trust store check it. An expired
+  certificate, or one not valid yet, now fails the connection.
+- plc4j OPC UA: a server certificate validated against
+  tls.trust-store now also has to name the host the client
+  connected to in its subject alternative names (a DNS name,
+  with HTTPS wildcard rules, or an IP address when connecting by
+  IP; the common name is not used as a fallback). A certificate
+  that does not name the connected host now fails the connection.
+  When both server-certificate-file and tls.trust-store are
+  configured, both checks now have to pass.
+- plc4go: the executor the request transaction managers share
+  no longer starts when the package is imported. It starts with
+  the first request and stops once every connection and driver
+  that used it is closed; the next request starts a fresh one.
+  A program that closes its connections and its driver manager
+  is left without a plc4go goroutine. A transaction started
+  before its manager closed and submitted after now fails with
+  "request transaction manager in shutdown" instead of running.
+
+- plc4j KNXnet/IP: the configuration classes are generated from
+  knxnetip.options. KnxNetIpConfiguration keeps its name and
+  package; its fields are private now (they were public), the ETS
+  project file is read with getKnxprojFilePath() and
+  setKnxprojFilePath() (getKnxprojFile() and setKnxprojFile() still
+  work and are deprecated), and setConnectionType() no longer checks or
+  upper-cases the value (the connection does, in any case).
+  Connection strings keep their meaning.
+
+- plc4go KNXnet/IP: the connection options are generated from
+  knxnetip.options, as in plc4j. connection-type written as the
+  layer's name (TUNNEL_RAW) or with spaces around it, which only
+  plc4go took, still works and logs a deprecation warning; it
+  will be removed. request-timeout-ms ends at 2147483647 ms (about
+  25 days), as in plc4j; plc4go took up to 4294967295 before.
+
+- plc4go KNXnet/IP: the key a browse authenticates at a device
+  with is the option building-key, declared in knxnetip.options.
+  buildingKey, its old name, still works, logs a deprecation
+  warning and will be removed; when both are given, buildingKey
+  wins. A key that is not hex is refused, as before, without
+  quoting it; an empty key now means no key.
+
+- plc4j C-Bus: CBusConfiguration and CBusTcpTransportConfiguration
+  are generated from c-bus.options, with the same names, option
+  and getters; the srchk field is private now (it was public).
+  srchk defaults to true, as in plc4go: the driver reads the
+  PCI's messages with checksums unless the connection string says
+  srchk=false, which a PCI out of reset (no SRCHK) needs. Before, srchk was accepted and then ignored, and the
+  driver always read the messages without a checksum.
+
+- plc4go C-Bus: the connection options are generated from
+  c-bus.options and have kebab-case names: srchk, exstat, pun,
+  local-sal, pcn, idmon, monitor, smart, xon-xoff, connect,
+  monitored-application-1 and monitored-application-2, matched as
+  written. The names the driver read before (Srchk, LocalSal,
+  XonXoff, MonitoredApplication1, ..., and any case of the
+  one-word ones) are unknown options now: they are reported and
+  change nothing. A boolean is true or false (in any case; 1, t,
+  0 and f are refused) and an application a decimal number (56;
+  0x38 is refused, 070 is seventy). srchk and traceEnabled are no
+  longer reported as unknown options (srchk was applied and
+  reported at once).
+
+- plc4j BACnet/IP: BacNetIpConfiguration and
+  BacNetUdpTransportConfiguration are generated from
+  bacnetip.options, with the same names, options and defaults. The
+  EDE file and directory are read with getEdeFilePath() and
+  getEdeDirectoryPath(); getEdeFile(), getEdeDirectory() and their
+  setters are removed. The driver names its
+  default port, 47808, in defaultPorts("udp"), which was empty.
+  Connection strings keep their meaning.
+
+- plc4go BACnet/IP: the connection options are generated from
+  bacnetip.options and have kebab-case names:
+  max-apdu-length-accepted, segmentation-supported,
+  max-segments-accepted, apdu-timeout-ms, apdu-retries,
+  cov-lifetime-seconds, discovery-timeout-seconds, remote-network,
+  remote-address, peer-max-apdu-length-accepted and
+  peer-segmentation-supported, matched as written. The names the
+  driver read before (LocalDeviceId, ApduTimeoutMs, ..., in any
+  case) are unknown options now: they are reported and change
+  nothing. Numbers are decimal (0x4D4D is refused, 017 is
+  seventeen). Discovery hands out the routing options of a routed
+  device as remote-network and remote-address (it named them
+  RemoteNetwork and RemoteAddress).
+
+- plc4go BACnet/IP: the options the driver read and never used are
+  gone: local-device-id, local-network-number, vendor-id,
+  foreign-device-bbmd, foreign-device-ttl and static-devices (the
+  driver sends no I-Am, registers at no BBMD and has no table of
+  static devices). The driver option local-port is gone too: the
+  UDP port the driver binds is the udp transport's option
+  udp.local-port, as in plc4j; without it the driver binds 47808,
+  as before, and udp.local-port=0 binds an ephemeral port.
+
+- plc4go BACnet/IP: apdu-timeout-ms (default 3000, from 1) bounds
+  each attempt of a read, a write or a COV subscription that is not
+  sent in segments, retried up to apdu-retries times (default 3)
+  when an attempt times out; the driver waited up to a minute
+  whatever apdu-timeout-ms said. A device that answers more slowly
+  than apdu-timeout-ms needs a larger apdu-timeout-ms.
+
+- plc4go BACnet/IP: segmentation-supported takes effect: with
+  no-segmentation or segmented-transmit the confirmed requests no
+  longer say that a segmented answer is accepted (they always
+  did). discovery-timeout-seconds starts at 1; 0 stood for 5.
+
+- plc4j and plc4go UMAS: browser-generate-array-nodes is no longer
+  an option. Nothing read it: both browsers list an array as one
+  item with its ArrayInfo. A connection string that sets it is
+  warned about as any unknown option, and UmasConfiguration has no
+  isBrowserGenerateArrayNodes() and setBrowserGenerateArrayNodes().
+
+- plc4j IEC 60870-5-104: Iec608705014Configuration and
+  Iec608705014TcpTransportConfiguration are generated from
+  iec-60870-5-104.options, with the same names, options and
+  defaults; the driver takes its transports and default port from
+  the generated Iec608705014Transports. The field requestTimeout is
+  private (it was protected) and a configuration built with its
+  constructor has the defaults (request-timeout-ms 4000,
+  ack-threshold 8; it had 0). Connection strings keep their meaning.
+- plc4go IEC 60870-5-104: the options are read by the code generated
+  from iec-60870-5-104.options. request-timeout-ms ends at
+  2147483647 ms, as an int does in plc4j (plc4go took up to
+  4294967295).
 
 Bug Fixes
 ---------
 
+- plc4go SPI: the request transaction manager no longer holds its
+  worklog and running-request locks while submitting to the
+  executor, so a full executor queue no longer deadlocks running
+  transactions ending on the same manager or blocks Close.
+
+- plc4go SPI: RequestTransaction.AwaitCompletion now returns its
+  context error when the context ends while waiting for the
+  transaction to finish, instead of polling until something else
+  ends the transaction.
+
+- plc4go SPI: cancelling a pool completion future a second time
+  with an error of a different concrete type is now a no-op (the
+  first settle wins), instead of panicking in atomic.Value.Store.
+
+- plc4go SPI: the default message codec now removes an expectation
+  once its message handler has run even when the handler returns an
+  error, instead of keeping it registered and handing subsequent
+  messages or timeouts to it again.
+
+- plc4go SPI: DefaultCodec.Disconnect now fails all open
+  expectations and waits for spawned handlers even when closing the
+  underlying transport returns an error, instead of returning early
+  and leaving waiters hanging.
+
+- plc4go SPI: DefaultConnection.Connect now marks the connection
+  connected only when the message codec connects without error,
+  instead of reporting IsConnected true after a failed connect.
+
+- plc4go SPI: the default message codec now keeps reading the
+  transport while no expectation is registered, so late or stray
+  frames arriving while idle are drained instead of staying in the
+  socket buffer and answering the next request.
+
+- plc4go SPI: a multi-tag read or write request split by
+  SingleItemRequestInterceptor with a cancelled context now returns
+  the context error instead of succeeding with a nil error and an
+  empty response.
+
+- plc4go SPI: connection-string redaction now masks authority
+  passwords up to the last '@' before the host, instead of stopping
+  at the first '@' and leaving the remainder of a password
+  containing '@' in the output.
+
+- plc4go SPI: the box-based write buffer now escapes line breaks in
+  box labels and guards short lines in unwrap, instead of panicking
+  when rendering a context name containing an empty line.
+
+- plc4go SPI: ReadBufferByteBased.ReadBigFloat now returns an error
+  when the read float64 is NaN, instead of panicking in
+  big.NewFloat.
+
+- plc4go SPI: ReadBufferByteBased.ReadFloat32 now returns the error
+  from reading the 10-bit mantissa of a short float, instead of
+  ignoring it and returning 0 without an error on truncated input.
+
+- plc4go SPI: the 64-bit date and time value constructors
+  (DATE_AND_LTIME, LDATE, LTIME_OF_DAY, LDATE_AND_TIME) now decode
+  nanoseconds since epoch or midnight in UTC, preserve the time of
+  day on LDATE_AND_TIME, and report each value's own PlcValueType
+  instead of losing the timestamp or reporting DATE/TIME_OF_DAY.
+
+- plc4go API: PlcDriverManager.GetConnection now redacts
+  credentials from URL parse errors before logging or returning
+  them, instead of including the raw connection string with
+  passwords.
+
+- plc4go API: PlcDriverManager.GetConnection now returns a parse
+  error when the transport part of a driver:transport connection
+  string fails to parse, instead of panicking on a shadowed nil
+  URL.
+
+- plc4go API: PlcConnectionCache.String now takes the cache read
+  lock and redacts connection-string keys, instead of reading the
+  map without locking and printing raw credentials.
+- plc4go UMAS, SLMP, IEC 60870-5-104, AB-ETH, Firmata: when the
+  remote peer closes the connection, the message codec now stops
+  and fails waiting requests immediately; before, end-of-stream
+  was treated as incomplete data and requests waited for their
+  full timeout while the codec kept polling the closed socket.
+
+- plc4go UMAS, SLMP, AB-ETH: per-request cancellation callbacks
+  registered on the transaction context are now unregistered when
+  each request finishes; before, every request left a callback
+  registered on the shared executor context.
+
+- plc4go UMAS, SLMP, AB-ETH: request outcome delivery now uses a
+  non-blocking single-outcome send; before, a request whose
+  expectation timed out while sending also failed sent both errors
+  into a capacity-1 channel and blocked an executor worker
+  indefinitely once the caller stopped waiting.
+
+- plc4go Firmata: sysex framing now caps a sysex message at 4096
+  bytes and treats a mid-sysex status byte or an oversized
+  unterminated sysex as out of sync so the codec drops it and
+  resynchronizes; before, an unterminated sysex larger than the
+  transport buffer left the buffer full and stopped further
+  messages from being received.
+
+- plc4go OPC UA: read responses now check a DataValue's status
+  code even when a value is also present, reporting a non-Good
+  status with its mapped error code and no value; before, the
+  status code was only checked when no value was specified, so a
+  DataValue carrying a value alongside a Bad or Uncertain status
+  was reported as OK.
+- plc4go ADS: a request whose caller stopped waiting (the
+  connection was closed, or the context of the call ended) failed
+  with "timeout after 4s" however little time had passed. It now
+  fails with the reason the caller stopped waiting.
+
+- plc4go SPI: with trace logging, the message codec rendered every
+  message it received once for each request waiting for an answer,
+  before handing the message to the request it answers. For a large
+  message, such as an ADS data-type table, that took longer than
+  the request timeout. The trace log there now names the message
+  type only; the codec worker's trace still logs the message.
+
+- plc4go EIP: when the remote peer closes the connection, the
+  message codec now stops and fails waiting requests immediately;
+  before, end-of-stream was treated as incomplete data and waiting
+  requests ran into their full timeout.
+
+- plc4go OPC UA: when the server closes the connection, the
+  message codec now stops and fails waiting requests immediately;
+  before, end-of-stream was ignored and waiting requests ran into
+  their full timeout.
+
+- plc4go OPC UA: Reader now checks ResponseHeader.ServiceResult on
+  ReadResponse and reports a non-Good status with its mapped
+  non-OK response code and no value; before, a non-Good
+  ServiceResult was ignored and entries without an item-level Bad
+  status were returned as OK.
+
+- plc4go OPC UA: Subscriber now returns an error when
+  CreateSubscription is answered with a ServiceFault or another
+  unexpected response type, instead of panicking on an unchecked
+  type assertion in the response consumer.
+
+- plc4go BACnet/IP: per-request cancellation callbacks registered
+  on the transaction context in Reader and Writer are now
+  unregistered when each request finishes; before, every read and
+  write left a callback registered on the shared executor context.
+
+- plc4go BACnet/IP: context-tagged elements and nested constructed
+  data inside untyped constructed properties
+  (BACnetConstructedDataUnspecified) are now decoded to PlcValues
+  instead of returning NULL with response code OK.
+
+- plc4go C-Bus: per-request cancellation callbacks registered on
+  the transaction context in Reader are now unregistered when each
+  read finishes; before, every read left a callback registered on
+  the shared executor context.
+
+- plc4go C-Bus: MessageCodec.Receive now counts '!' error markers
+  only within the current frame; before, a '!' arriving behind a
+  complete reply was handed out as a server error before the reply
+  and a second time after it.
+
+- plc4go C-Bus: Browser.getInstalledUnitAddressBytes now bounds
+  the wait for follow-up installation MMI blocks to 2 seconds;
+  before, missing blocks waited indefinitely when the caller's
+  context had no deadline.
+
+- plc4go IEC 60870-5-104: subscription events are now delivered
+  outside the incoming worker goroutine so a consumer callback can
+  call Connection.Close without deadlocking on the worker wait
+  group.
+
+- plc4go Firmata: subscription events are now delivered outside
+  the incoming worker goroutine so a consumer callback can call
+  Connection.Close without deadlocking on the worker wait group.
+- code generation: with a Turkish or Azerbaijani default locale
+  the mspec parser did not recognise type names and array loop
+  types containing an "i" (uint, bit, terminated, ...), so code
+  could not be generated or the code generation tests run, and
+  the generators upper- and lower-cased names with that locale,
+  giving identifiers with a dotted capital I. Both now use
+  Locale.ROOT, also for templates. Only building PLC4X was
+  affected, not the drivers.
+
+- plc4j TCP, UDP and TLS-PSK transports: connecting to a device
+  given by its IP address looked up the device's name (and this
+  machine's) just to log it. Without a reverse DNS entry for the
+  device that took seconds on every connect - about 11 s on a
+  TwinCAT 2 controller. The address is now logged as given, as
+  the TLS transport already does.
+
+- plc4go SPI: connection-string redaction now also redacts
+  building-key and buildingKey (and camelCase pskKey), so KNXnet/IP
+  building keys do not appear in clear in debug logs.
+- plc4go KNXnet/IP: the UDP message codec consumes each datagram
+  whole and drops short, truncated or trailing-byte datagrams
+  instead of leaving them unconsumed and blocking subsequent reads.
+- plc4go KNXnet/IP: DeviceReadProperty reports a PropertyValue
+  response with count 0 as an error instead of decoding its empty
+  payload as a valid value.
+- plc4go KNXnet/IP: tunneling sequence counters wrap atomically
+  across 255, so concurrent requests no longer receive duplicate
+  counters.
+- plc4go EIP, Logix: connected reads and writes match replies by
+  their echoed connected sequence count, dropping late answers to
+  earlier timed-out requests instead of returning them for a later
+  request.
+- plc4go EIP, Logix: unconnected and connected reads and writes
+  check the encapsulation header status and fail on non-zero
+  status instead of reporting OK.
+- plc4go EIP, Logix: CIP STRING decoding reads the full 32-bit
+  length and returns an error when the payload is shorter than
+  declared, instead of truncating the length to 16 bits.
+- plc4go EIP, Logix: requests queued in the transaction manager
+  end with an error when the manager closes instead of waiting
+  indefinitely.
+- plc4go ADS: single-tag reads and writes check the ADS response
+  result in addition to the AMS error code and report refused
+  operations as REMOTE_ERROR instead of OK; multi-item reads also
+  check the outer ADS result.
+- plc4go ADS: a canceled discovery returns promptly instead of
+  sleeping 10 seconds and always closes its UDP sockets so receive
+  workers exit and Close does not hang.
+- plc4go ADS: notification delivery recovers per message and per
+  consumer so a panicking consumer does not end the notification
+  worker, and consumer registration is synchronized with
+  notification delivery.
+- plc4go ADS: invoke identifiers wrap atomically across 255, so
+  concurrent requests no longer receive duplicate invoke ids.
+- plc4go ADS: WriteRequestBuilder resolves primitive types for
+  direct addresses (such as 0x4020/0:INT) when symbol and data-type
+  tables were not loaded instead of panicking on a nil DataType.
+- plc4go C-Bus: MessageCodec.Receive reads away buffered garbage
+  without a line end or confirmation once the buffer fills or wait
+  cycles expire, so replies arriving afterwards are still received.
+- plc4go C-Bus: monitored SAL and MMI handlers skip frames missing
+  optional fields (SAL data, unit/bridge address, reply network)
+  and recover per message instead of panicking and ending the
+  handler goroutine.
+- plc4go C-Bus: Reader checks the type of confirmations and
+  embedded replies so an unexpected reply (such as a power-up
+  reply) fails the read immediately instead of panicking in the
+  codec handler.
+- plc4go C-Bus: Writer waits for all submitted transactions before
+  delivering the response, maps server errors and failed
+  confirmations to non-OK response codes, and
+  Connection.WriteRequestBuilder passes the connection's logger to
+  the writer.
+- plc4go C-Bus: Subscriber invokes consumers outside its consumer
+  lock so a consumer can call Unregister from inside its callback
+  without deadlocking.
+- plc4j ADS: the address of a TwinCAT 2 global variable, which
+  starts with a dot and names no list (.ISAYAC,
+  .CURRENTPASSWORDS[1], .GLOBALSTRUCT.MEMBER), was refused with
+  INVALID_ADDRESS before anything was sent; plc4go already took
+  it. It is read, written, subscribed to and browsed like any
+  other symbolic address now. Reading or writing a TwinCAT 2
+  symbol of a primitive type (INT16, DWORD, STRING(40)), with or
+  without the dot, failed with INVALID_ADDRESS as well, because
+  TwinCAT 2 leaves its primitive types out of the data type
+  table; it is read from where the symbol table says it lies.
+
+- plc4j ADS: a range of array elements in a symbolic address
+  (MAIN.arr[2..3], .CURRENTPASSWORDS[1..2]) could be neither
+  read nor written: the value failed to decode or encode, which
+  answered INTERNAL_ERROR. It is a list of the elements now.
+
+- plc4j ADS: a subscription to an element or a range of an array
+  by symbolic address (MAIN.arr[1], .CURRENTPASSWORDS[1..2]) was
+  answered INVALID_ADDRESS after the device was asked for a symbol
+  handle, which was never released. A subscription resolves its
+  tags as a read does now and is sent the element or range it
+  names; a member that does not exist is answered INVALID_ADDRESS
+  instead of failing the whole request with an exception. A
+  direct address with a selection (0x4040/0[0..3]:INT) is
+  delivered as the list of its elements, as a read returns it,
+  where only the first element was delivered.
+
+- plc4j ADS: with load-symbol-and-data-type-tables=false, a
+  subscription to a symbolic address asked the device for a symbol
+  handle and then answered INVALID_ADDRESS anyway. It is answered
+  INVALID_ADDRESS at once now, without a request, as a read or a
+  write of a symbolic address is; direct addresses are subscribed
+  to as before.
+
+- plc4j ADS: reading a direct address with a selection
+  (0x4040/0[0..3]:INT) answered INTERNAL_ERROR and writing it
+  INVALID_DATA, and a direct address naming an enum or alias of
+  the device's data type table (0x4040/0:E_MODE) was read as an
+  empty struct and could not be written. The first is read and
+  written as a list of its elements now, the second as the type
+  the enum or alias stands for.
+
+- plc4j ADS: writing an array whose elements are arrays (ARRAY
+  [0..1] OF ARRAY [1..3] OF INT) failed with INVALID_DATA, while
+  reading it worked. It is written from the same list of lists a
+  read returns.
+
+- plc4go ADS: a subscription to an element or a range of an array
+  by symbolic address (MAIN.arr[1], .CURRENTPASSWORDS[1..2])
+  watched the whole array from its start and delivered all of it.
+  A subscription resolves its tags as a read does now: it watches
+  and delivers the element or range the address names. A direct
+  address with a selection (0x4040/0x80[0..3]:INT) watched and
+  delivered its first element only; it is delivered as the list of
+  its elements, as a read returns it.
+
+- plc4go ADS: writing an array by symbolic address (MAIN.arr), or
+  an element or a range of one (MAIN.arr[1], MAIN.arr[1..2],
+  .CURRENTPASSWORDS[1]), was refused before anything was sent:
+  the value was made for the array type rather than for its
+  elements, and for the whole array rather than for what the
+  address selects. It is written from the value a read of the
+  same address returns, or from a slice of plain values.
+
+- plc4go ADS: an array whose elements are arrays (ARRAY [0..1] OF
+  ARRAY [1..3] OF INT) could be neither read nor written: the
+  element was decoded and encoded as if it were a single value, and
+  a range of such an array (MAIN.nested[0..1]) was read as INTs.
+  It is read as a list of lists now and written from the same list
+  of lists. A value of another kind than the type it is written as,
+  such as a list for an INT, is refused with an error naming both
+  instead of failing the write with a panic.
+
+- plc4go ADS: a direct address of a string (0x4040/0xa0:STRING(5),
+  also with a selection) could be neither read, written nor
+  subscribed to: its type was looked up without its length and
+  not found. A direct address of a primitive is read as that
+  primitive now also where a TwinCAT 3 device's table does not
+  hold it. A direct address with a single index (0x4040/0x80[2]:INT)
+  was read as a list of one while a write took one value; it is
+  read as one value. A direct address may name a type of the
+  device's data type table, such as an enum (0x4040/0x82:E_MODE),
+  which was refused as an invalid data type; it is read, written
+  and subscribed to as the type it stands for, and a name the table
+  does not have is refused when the address is used.
+
+- plc4go SPI: the default message codec no longer starts a second
+  concurrent Receive on the same transport reader when a slow read
+  outlasts receiveTimeout.
+- plc4go SPI: buffered transports propagate read errors and EOF
+  from GetNumBytesAvailableInBuffer instead of dropping them.
+- plc4go SPI: checksum, const and assert field readers return read
+  errors before comparing against expected values, so truncated
+  input no longer passes when the expected value is zero.
+- plc4go transports: the TCP transport applies tcp.connect-timeout-ms
+  when dialling, and the UDP transport bounds reads without a
+  context deadline by a one-second poll timeout.
+- plc4go Modbus: TCP, RTU and ASCII codecs deliver frames split
+  across multiple reads, and stop and fail pending requests when
+  the peer closes the connection.
+- plc4go Modbus: reads, writes and pings share one per-connection
+  16-bit transaction identifier counter, so late responses no
+  longer match a later request.
+- plc4go S7: connection setup handles refused COTP responses
+  without panicking, refuses negotiated PDU lengths below
+  min(240, requested), returns promptly when the context is
+  cancelled and closes the transport on any failed setup.
+- plc4go S7: peer close stops the codec and fails pending
+  requests, unsolicited pushes work after a reconnect or
+  concurrent Disconnect, subscription consumers may register or
+  unregister from inside callbacks, cyclic push items report their
+  return code, and per-request callbacks and timers are released
+  when each exchange finishes.
+
+- S7 (plc4j, plc4go, plc4c, plc4net): a user-data message that
+  carries a payload while its parameter has no items ends in a
+  parse error. plc4go panicked on it (and dropped the connection),
+  the other languages returned the message with its payload items
+  left out.
+
+- EIP (plc4j, plc4go): a Multiple Service Packet request with a
+  service count of 0 ends in a parse error. plc4go divided by zero
+  on it, plc4j returned it without services.
+
+- BACnet/IP (plc4j, plc4go): a character string tag of length 0
+  ends in a parse error; plc4go read it as 65528 bits from the
+  bytes after the tag. plc4go reads a character string longer
+  than 8192 bytes in full; it computed the length in bits in 16
+  bits, so 8193 bytes read as an empty string and the characters
+  as the tags after it.
+
+- BACnet/IP (plc4j, plc4go): a bit string tag of length 0, with
+  more than 7 unused bits, or with unused bits but no byte of bits
+  ends in a parse error. Before, the unused bits were read from
+  the bytes after the tag.
+
+- BACnet/IP (plc4j, plc4go): an Update-Key-Set network message
+  reads each part of key set 1 and key set 2 when its own control
+  flag is set, and key set 2 with its own key count. Before, the
+  set 1 expiration time followed the set 1 key count flag, set 2
+  followed the flags of set 1, and set 2 had as many keys as set 1.
+
+- plc4j ADS, BACnet, C-Bus: a failing validation in a message
+  ends the parse with a ParseValidationException again, as in
+  plc4go and plc4py, instead of making the enclosing optional
+  field read as absent. Only validations declared with
+  shouldFail=false still let the optional field give up. In
+  plc4j C-Bus this means a monitored SAL of an application the
+  driver does not implement yet (free usage 0x01-0x0F, room
+  control system 0x26, testing 0xFA, reserved ids) fails to
+  parse, as it does in plc4go, instead of arriving without its
+  SAL data.
+- plc4j: names were converted to upper or lower case with the
+  default locale, so under a Turkish or Azerbaijani locale an "i"
+  became a dotted capital I and names compared with fixed ones no
+  longer matched: every driver testsuite failed with "Unknown
+  step type", GSDML data types were not found, and data types
+  written in lower case were not recognized in ab-eth, knxnetip,
+  opcua, simulated and slmp. These conversions now use
+  Locale.ROOT.
+
+- plc4j Firmata: the driver advertises port 3030 as the default
+  port of its tcp transport (defaultPorts), the port it connects
+  to when the connection string names none, as plc4go does. It
+  advertised none.
+- plc4go BACnet/IP: a connection option with a value it does not
+  take fails the connection before anything is opened, as in the
+  other plc4go drivers: a number that is not one or does not fit
+  (apdu-retries=1000), remote-network without remote-address or
+  the other way round, a remote-address that is neither
+  <ip>:<port> nor 0x hex, and a udp.local-port that is not a port
+  number. Before, the connection logged a warning and ran with
+  every option at its default (a bad local port: with 47808), or
+  addressed the local segment instead of the routed device.
+  traceEnabled is no longer reported as an unknown option.
+
+- plc4go BACnet/IP: a segmentation-supported or
+  peer-segmentation-supported option that is not segmented-both,
+  segmented-transmit, segmented-receive or no-segmentation fails
+  the connection; before, it silently stood for segmented-both
+  (ours) or no-segmentation (the peer's). The values are taken in
+  any case (Segmented-Transmit was taken for segmented-both, and a
+  peer's SEGMENTED-BOTH for no-segmentation).
+
+- plc4go BACnet/IP: segmented confirmed requests count negative
+  and non-progressing SegmentAck replies against apdu-retries and
+  abort once exceeded, instead of retransmitting until the caller's
+  deadline.
+
+- plc4go BACnet/IP: confirmed-request reply matching accepts only
+  reply APDUs, so a confirmed request from the device carrying the
+  same invoke id is no longer taken as the reply.
+
+- plc4go BACnet/IP: Discoverer synchronizes reads and writes of
+  its discovery timeout between SetDiscoveryTimeout and Discover,
+  instead of accessing it without synchronization.
+
+- plc4go BACnet/IP: unsegmented confirmed reads, writes and
+  SubscribeCOV requests are resent up to apdu-retries times when
+  an apdu-timeout-ms attempt expires while the caller's context is
+  still active, instead of failing after the first attempt.
+
+- plc4j C-Bus: the srchk connection option was accepted and then
+  ignored; the driver always read the PCI's messages without a
+  checksum. With srchk=true it now reads them with one, as a PCI
+  set up with SRCHK sends them. The default stays false: plc4j does
+  not set the PCI up (plc4go does, with srchk on by default).
+
+- plc4go ADS: a request waiting for its answer when the
+  connection was closed or failed waited for the request timeout
+  before it failed, although the driver knew at once. It now
+  fails at once with the error that ended the connection.
+
+- plc4go S7: connecting to a device that does not answer the
+  COTP connection request (or the S7 setup) no longer hangs
+  forever; the connect fails with a timeout. The timeout handler
+  closed the connection from inside the message codec, which
+  waited for that very handler.
+
+- plc4go OPC UA: received messages and CreateSession/ActivateSession
+  responses log their type rather than their body, so channel and
+  session nonces and authentication tokens do not reach debug or
+  trace logs.
+- plc4go OPC UA: password encryption and secured channels refuse
+  server or client RSA keys smaller than 2048 bits or larger than
+  4096 bits, and password encryption requires a server nonce of at
+  least 32 bytes.
+- plc4go OPC UA: chunk reassembly refuses a chunk whose message type
+  differs from the first chunk collected for the same request id,
+  ending the channel like other secure-channel check failures.
+- plc4go OPC UA: tls.trust-store also checks that the server's leaf
+  certificate names the host the client connected to (DNS name or IP
+  address in its subject alternative names), and server-certificate-file
+  remains enforced on every channel also when tls.trust-store is set.
+- plc4net transports: a number, boolean or choice transport option
+  that is present but empty (tcp.connect-timeout-ms=, or a bare
+  serial.parity) is refused, as plc4go's transports refuse it; it
+  meant the default. S7 and SLMP numbers are parsed as plc4go
+  parses them: no blanks, and no sign on an unsigned number.
+
+- plc4net Modbus: a max-coils-per-request or
+  max-registers-per-request of 0, or above what one request
+  carries (2000 coils, 125 registers), is reported with a warning
+  when it is replaced, as plc4go reports it; it was replaced
+  without a word. The connections take a logger in their
+  constructor, so they can log while they read their options.
+
+- plc4net Modbus: a register can be read and written as BOOL, as
+  in plc4go and plc4j (holding-register:1:BOOL, 4x00001:BOOL): a
+  lone BOOL is the lowest bit of its register, several are packed
+  sixteen to a register. A lone 8-bit value (BYTE, SINT, USINT)
+  with byte order LITTLE_ENDIAN or BIG_ENDIAN_BYTE_SWAP is read
+  from and written to the byte plc4go and plc4j use (it took the
+  other byte of the register), and an array of them is swapped by
+  the two byte-swap orders.
+
+- plc4net SLMP: monitoring-timer defaults to 0, as in plc4j and
+  plc4go (was 16): the device waits as long as it needs, and
+  request-timeout-ms bounds the wait.
+
+- plc4net S7: the rack, slot, device group and TSAP options have
+  the names of plc4j and plc4go: cotp.remote-rack,
+  cotp.remote-slot, cotp.local-rack, cotp.local-slot,
+  cotp.remote-device-group, cotp.local-device-group,
+  cotp.remote-tsap and cotp.local-tsap. The unprefixed names
+  (remote-rack, ...) are no longer read; they are reported as
+  unknown.
+
+- plc4net S7: cotp.local-device-group and cotp.remote-device-group
+  take PG_OR_PC, OS or OTHERS, written exactly so, as in plc4j and
+  plc4go. The short forms PG and OTHER, another case (os) and a
+  number (0x02) are refused; they were accepted.
+
+- plc4net S7: cotp.local-rack, cotp.local-slot, cotp.remote-rack
+  and cotp.remote-slot take any 32-bit whole number, as in plc4j
+  and plc4go, and the TSAP is built from it as they build it (a
+  rack above 15 reaches the device group's byte); a rack or slot
+  outside 0 to 15 was refused.
+
+- plc4net S7: pdu-size, max-amq-caller and max-amq-callee accept
+  0, as in plc4j and plc4go (0 was refused). The job counts are
+  sent in Setup Communication as they are. Until the CPU answers,
+  a message of up to 240 bytes is accepted also when pdu-size is
+  smaller.
+
+- plc4net S7: Setup Communication asks for the PDU length plc4j
+  and plc4go ask for: the COTP TPDU size of 128 to 8192 bytes that
+  holds pdu-size, less 16 bytes. By default (pdu-size=1024) that is
+  1008 (it asked for 1024); pdu-size=240, 480, 960, 1920 ask for
+  240, 496, 1008, 2032, a LOGO at the default 496 (was 480),
+  pdu-size=0 112 (was 0). The PDU length the CPU grants is taken,
+  also when it is larger than the one asked for (it was refused),
+  unless it is below what every S7 device supports (240 bytes, or
+  the length asked for when that is smaller), as in plc4j. The
+  COTP connection request still asks for a TPDU of 1024 bytes
+  whatever pdu-size is; a larger message is split into several
+  TPDUs.
+
+- plc4net S7: cotp.local-tsap and cotp.remote-tsap are decimal
+  numbers from 0 to 65535, as plc4j reads them and the S7 page
+  documents them (cotp.remote-tsap=512 for 0x0200). plc4net read
+  them as hexadecimal, so 512 meant 0x0512 and 0300 meant 0x0300
+  where plc4j takes 300; 0x0200 is refused now.
+
+- plc4c S7: a connection asks the CPU for the PDU length plc4go
+  and plc4j ask for, the COTP TPDU size less 16 bytes (1008 with
+  the default pdu-size of 1024). It asked for 65530: it subtracted
+  16 from the code of the TPDU size (0x0a), not from its bytes.
+
+- plc4net transports: their options have the names, prefix,
+  values and defaults of plc4go and plc4j. An option is written
+  with the code of the transport in use as its prefix and is not
+  read without it: tcp.connect-timeout-ms (was connect-timeout),
+  tcp.no-delay (was tcp-no-delay), tcp.keep-alive,
+  tcp.send-buffer-size, tcp.receive-buffer-size,
+  tcp.local-address, tcp.local-port; the same under tls. and,
+  for S7, under cotp. (the TCP connection under COTP read tcp.
+  before); udp.local-address, udp.local-port,
+  udp.receive-buffer-size; serial.baud-rate, serial.data-bits,
+  serial.stop-bits (1 or 2), serial.parity (none, odd, even,
+  mark, space), serial.flow-control (none, rts-cts, xon-xoff;
+  was handshake), serial.read-timeout-ms and
+  serial.write-timeout-ms (were read-timeout and write-timeout;
+  0 now waits without a limit). default-port and the serial
+  receive-buffer-size and send-buffer-size are no longer read.
+  The serial defaults are 9600 baud, 8 data bits, no parity, 1
+  stop bit and 1000 ms timeouts (were 19200, even parity, 2000
+  ms), the TCP connect timeout is plc4go's 1000 ms (was 5000;
+  plc4j's is 5000). A value an option does not accept is an
+  error naming the option, where it was taken as the default.
+
+- plc4net: a connection string's options are read as plc4go and
+  plc4j read them. An option name matches only in its own case
+  (Remote-Slot is not remote-slot), a bare name (?pdu-size) or an
+  empty value (?pdu-size=) means the default where it was read as
+  "true" or failed as no number, and of an option given twice the
+  first value counts, not the last. This holds for every plc4net
+  driver (Modbus, S7, SLMP).
+
+- plc4j OPC UA: with two or more subscriptions on one connection,
+  the values of one subscription reached the consumers of
+  another, under that subscription's tag names, and were
+  acknowledged under the wrong subscription id. The server
+  answers a publish request with the notifications of any
+  subscription of the session; the publish requests now belong
+  to the connection, and each answer goes to the subscription
+  it names.
+
+- plc4j OPC UA: a publish request waits for its answer as long
+  as the server may hold it (its timeout hint, ten publishing
+  intervals) plus request-timeout-ms. Before, it gave up after
+  request-timeout-ms alone, so with a publishing interval above
+  about 6 s an idle subscription's request timed out on the
+  client before the keep-alive answered it, and values the
+  server sent in a late answer were lost.
+
+- plc4j OPC UA: a connection whose transport is lost tells the
+  listeners added with addEventListener (CONNECTION_LOST), as
+  the other plc4j drivers do, and its subscriptions stop sending
+  publish requests. It also reports CONNECTED once established.
+  Before, nothing told an application that its subscriptions
+  had ended.
+
+- plc4j OPC UA: a subscription sends its next publish request
+  when the last one is answered, not once per publishing
+  interval regardless. A subscription without changes is
+  answered only once per keep-alive interval, so the requests
+  piled up on the server, which answered them in bursts with
+  BadTimeout, each logged as a warning with a stack trace.
+
+- plc4j Modbus: a connection over UDP uses the Modbus UDP
+  transport configuration (default port 502); before, it fell
+  back to the generic UDP configuration. Modbus RTU and ASCII
+  over TCP or UDP default to port 502, as the drivers already
+  advertised.
+
+- plc4j ADS: source-ams-net-id and target-ams-net-id refuse an
+  octet above 255 when the connection is created, as plc4go does.
+  Before, 1.2.3.4.5.300 was accepted and the connection failed
+  when it sent its first request.
+
+- plc4go ADS: load-symbol-and-data-type-tables takes true or
+  false, in any case, as in plc4j. 1, t, T, 0, f and F were
+  accepted before and are refused now, and mixed case (fAlSe) was
+  refused and is accepted: plc4j reads a 1 as false, so
+  load-symbol-and-data-type-tables=0 skipped the tables in plc4go
+  and loaded them in plc4j.
+
+- plc4go EIP, Logix: the boolean options big-endian and
+  force-unconnected-operation take true or false, in any case, as
+  in plc4j. 1, t, 0 and f were accepted before and are refused
+  now: plc4j reads a 1 as false, so big-endian=1 meant big-endian
+  in plc4go and little-endian in plc4j.
+
+- plc4go EIP, Logix: a communication-path whose backplane hop
+  (1,<slot>) has a slot that is not a number from 0 to 255 is
+  refused when the connection is created. plc4j refuses a slot
+  that is not a number then too, and one out of range when it
+  opens a connected session (Forward_Open). Before, the hop was
+  logged and left out, or the slot wrapped around (256 became 0),
+  so the requests were routed to another module.
+
+- plc4j EIP, Logix: the driver's option metadata
+  (getMetadata().getProtocolConfigurationOptionMetadata()) and the
+  options table on the website list backplane and slot, which they
+  left out. The configuration classes are generated from
+  eip.options.
+
+- plc4go Modbus: a connection over UDP without a port uses 502,
+  as over TCP; before, it failed with "no explicit or default
+  port provided". request-timeout-ms above 2147483647 (about 25
+  days) is refused, as in plc4j.
+
+- plc4py Modbus: a connection string that names a transport other
+  than tcp (modbus:udp://...) is refused; before, it connected
+  over TCP regardless.
+
+- plc4py Modbus: an answer that arrives after its request timed
+  out is dropped; before, it raised an error in the protocol
+  handler. A connection string with a transport code that
+  contains a '-' (modbus:tls-psk://...) is refused with a message
+  that says why; before, it failed with an AttributeError.
+
+- plc4py UMAS: a connection string that names a transport other
+  than tcp (umas:udp://...) is refused; before, it connected over
+  TCP regardless.
+
+- plc4c: a connection string without a port uses the driver's
+  default port (Modbus/TCP 502, S7 102, PLC4X proxy 59837), as
+  the other languages do; before, the connection failed.
+
+- plc4c: connecting with the simulated driver, or over the dummy or
+  serial transport, and destroying a read or write request of the
+  simulated driver no longer crash; before, they called a function
+  pointer the driver or transport never set.
+
+- plc4go OPC UA: a transaction that waited in the queue of the
+  secure channel's transaction manager blocked every later one
+  for good once its turn came. A server's Error message (as when
+  it refuses a channel) now ends the connection at once with the
+  server's reason; the connect ran into its timeout before.
+
+- plc4j: a byte array whose size is given as a length in the
+  protocol definition read that many bits instead of bytes
+  (BACnet enumerated, octet string and unknown payloads, among
+  others in BACnet, PROFINET, UMAS and Open Protocol). It now
+  reads that many bytes, as plc4go does, so these values parse
+  differently than before; a BACnet enumerated value is read as
+  an unsigned number. A byte array size from the message that is
+  too large to address now fails with a parse error instead of
+  an ArithmeticException.
+- plc4j, plc4go ADS: symbol, struct member and data type names
+  are found whatever their case, as IEC 61131-3 compares
+  identifiers: TwinCAT 3 keeps the declared spelling, TwinCAT 2
+  upper cases every name, so no one spelling of an address
+  worked on both. A name spelled exactly as the device reports
+  it still wins. plc4go did this on TwinCAT 2 only; the type of a
+  direct address ("0x4040/0x10:int") is now accepted in any case
+  too.
+
+- plc4j event pump: a TagBatch built its read request once and
+  kept executing it, although the request belongs to the
+  connection that built it. With a connection factory that hands
+  out a new connection per fetch every fetch after the first
+  failed ("Transport is closed"), and with a connection cache the
+  batch never recovered from a lost connection. The request is
+  now built on each fetch's connection; the parsed tags are still
+  reused while the tag set is unchanged.
+
+- plc4j, plc4go KNXnet/IP: discovery builds the connection
+  address of a found gateway from the address and port its
+  search response came from. Before, it used the control
+  endpoint named in the response (plc4go: unless that was
+  0.0.0.0:0), which can be an address behind NAT or another
+  host. The named port is still used when the response names
+  the address it came from.
+
+- plc4j, plc4go: an array whose element count or byte length is
+  read from the message and exceeds what is left of the message
+  now fails with an error before its first element is read
+  (counted arrays of simple values, enums and strings; arrays
+  with a length in bytes). Before, the elements were read until
+  the data ran out. The error is the same end-of-data error, so
+  such an array in an optional field still leaves the field
+  absent. In plc4j a length above the int range is no longer
+  narrowed to int before use.
+- plc4j OPC UA: on a channel with a security policy other than
+  None, the certificates of the OpenSecureChannel and CreateSession
+  responses and of the selected endpoint have to be the one the
+  channel was opened to (server-certificate-file); another one,
+  also a trusted one, fails the connection. When a server's
+  certificate is replaced, server-certificate-file has to be
+  updated. A certificate that names neither the host connected to
+  nor the server's application URI is logged as a warning.
+
+- plc4go OPC UA: the server certificate is verified, with the
+  option names of plc4j: tls.trust-store (PEM or DER certificates,
+  a file or a directory; tls.trust-store-type pem or der; PKCS#12
+  and JKS are not read), server-certificate-file and tls.verify.
+  On a channel with a security policy other than None, the
+  certificates of the OpenSecureChannel and CreateSession responses
+  and of the selected endpoint have to be the one of
+  server-certificate-file. A username login on a channel with
+  security policy None now needs a trusted certificate or, as
+  before, allow-insecure-credentials=true. Its password was
+  encrypted without the length prefix and with OAEP SHA-256 where
+  the token names RSA-OAEP (SHA-1); both are fixed. A connection
+  string with a trust store or server certificate file the Go
+  driver cannot read, which it ignored before, now fails.
+
+- plc4go OPC UA: the user token policy is taken only from an
+  endpoint with the security policy and message security mode
+  of the channel, as in plc4j; before, every endpoint at the
+  address counted, so a token policy of an endpoint with less
+  protection than the channel could be chosen. A server that
+  offers no such endpoint now fails the connection.
+
+- plc4go OPC UA: with discovery=true and security policy
+  Basic256Sha256, the endpoints are asked for on the secure channel
+  opened to server-certificate-file, and the session is created
+  on that same channel once one of them matches the settings of
+  the connection, as in plc4j. Before, discovery ran over an
+  unprotected channel, regardless of the discovery option; the
+  connect did not wait for it and sent a second Hello on the same
+  connection, and the answer was never used. Without
+  server-certificate-file a Basic256Sha256 channel fails, as
+  before, now with a message that says so. The discovery option of plc4go
+  defaults to false (plc4j: true).
+
+- plc4go OPC UA: serializing a request header panicked, as
+  every request header carries a null audit entry id and an
+  empty additional header: a null string, and a message built in
+  code two levels below its base type (also in EIP and
+  IEC 60870-5-104), were dereferenced as nil. Both serialize
+  now. An empty string is written with length 0 and a null one
+  with length -1, as in plc4j; an empty one was written as null.
+
+- plc4go OPC UA: a connect with security policy None now
+  completes against a real server (tested against Eclipse Milo),
+  and reads, writes and closes work. Before, the Hello went out
+  with chunk type 0x00 and a wrong length, every response
+  panicked, a null array (count -1) failed to parse, and every
+  connect ran into its timeout; the generated client certificate
+  was not signed. A read gives a single value as a scalar, as in
+  plc4j (it was a list of one), and a null string as an empty
+  one. The data type at the end of a tag address is used (it was
+  ignored, so every write failed); an unknown data type is now
+  refused. A write of BOOL and of arrays works. The close sends
+  CloseSession and CloseSecureChannel, as plc4j does, and closes
+  the transport; before, it ran into its timeout and left the
+  transport open. The secure channel is renewed within the
+  lifetime the server gives it, as a renewal of the open channel;
+  before, it was renewed far too late, as a request for a new
+  channel, and every request after the renewal failed.
+  Subscriptions and security policies other than None do not
+  work yet.
+
+- plc4c S7: a STRING or WSTRING value read from a PLC was a
+  string constant, which releasing the value then tried to free,
+  crashing the program. It is now an allocated string. A string
+  or char whose bytes ended early also kept the memory taken for
+  it; that memory is now released.
+
+- plc4c S7: STRING and WSTRING values were read as empty strings,
+  as the string helper did not know the encoding names the
+  generated parser passes. They are now decoded as plc4go
+  decodes them (a WSTRING as UTF-8), a value cut short by
+  the end of the data is an error for that item instead of a
+  value, and a read asks for the two length bytes (four for a
+  WSTRING) in front of the characters as well, so a string of
+  its full declared length is no longer cut off. WSTRING
+  addresses (`%DB1:0:WSTRING(10)`) are accepted, arrays of
+  strings and a STRING longer than 254 are refused. A write
+  sends a string in the S7 layout instead of the bytes of the
+  pointer that held it, and refuses a value that does not suit
+  its address. An item whose value does not parse now has no
+  value and an error code instead of an uninitialized pointer,
+  and an array read no longer writes its values into a list
+  that had already been freed.
+
+- plc4c: an array whose end is given by a length in bytes (the
+  Modbus file record items, the S7 COTP parameters) or by a
+  termination condition was read until that end was reached, so
+  an element that read nothing was read again and again. Such an
+  element now ends the parse with PARSE_ERROR.
+
+- plc4c: an array whose end is given by a length in bytes kept
+  that length and its end position in a uint8_t, so an array
+  that started past the first 255 bytes of the buffer, or was
+  longer than 255 bytes, was cut short or read as empty. Both are
+  now wide enough, and a length that is negative or larger than
+  what is left of the buffer ends the parse with PARSE_ERROR
+  before the first element is read.
+
+- plc4c: an array with a count kept that count in a uint16_t,
+  so a count above 65535 (a Modbus file record length of 0x8000
+  or more) was cut to its low 16 bits and the rest of the message
+  was read from the wrong place, and a count that came out
+  negative (a Modbus file record response item with a data
+  length of 0) became 65535. A count that is negative, or names
+  more elements than what is left of the buffer can hold, now
+  ends the parse with PARSE_ERROR before the first element is
+  read.
+
+- plc4c: the generated serializers counted the elements of an
+  array in a uint8_t, and COUNT() in an mspec expression gave a
+  uint8_t too, so an array of 256 elements or more was written
+  with only the count modulo 256 of its elements and a length
+  field to match (an S7 write of a default STRING, 256 bytes,
+  went out without its data and with a data length of 0). Both
+  are now as wide as the list's size, and an element that cannot
+  be written ends the serialization with its error instead of
+  being skipped. Modbus, PLC4X (proxy) and S7 are regenerated.
+
+- plc4c S7: a WCHAR value could not be read (the string reader
+  did not know the encoding "UTF16BE", so the item ended in an
+  error), and a WCHAR written went out as the bytes of a wchar_t
+  in memory order. A WCHAR is now read and written as plc4go
+  does, as one UTF-16 code unit, big endian; the value is a
+  PLC4C_WCHAR (plc4c_data_create_wchar_data gave PLC4C_CHAR as
+  its type), and a character that needs two code units is
+  refused for a write. Every CHAR read (S7 and Modbus) also kept
+  the two bytes it was read into; they are now released. The
+  SPI string reader decodes UTF-16 (big and little endian) into
+  UTF-8, ends at the first 0 character as plc4go does, refuses
+  a string cut short by the end of the data instead of
+  returning what was there, and takes its length in 32 bits (a
+  length above 255 bits, as a Modbus STRING of 32 characters
+  has, was cut to its low byte); the string writer takes its
+  length in 32 bits as well.
+
+- plc4c S7: every read response kept the bytes of its values
+  (one allocation per byte) after the response was handled; they
+  are now released with the packet.
+
+- plc4c SPI: a read of more than one byte that did not start at
+  a byte border and ended at one (a 10-bit field after 6 bits)
+  read the byte after the value, which is past the end of the
+  data when the value is the last thing in it. A single bit was
+  read without checking that one was left (the S7 COTP data
+  packet reads one), and peeking at the byte just after the
+  last one was allowed. Both now return OUT_OF_RANGE, and the
+  byte after a value is no longer read.
+
+- plc4c SPI: a write of part of a byte, or of a single bit, into
+  a write buffer that was already full went into the byte after
+  the buffer. Both now return OUT_OF_RANGE, as a whole byte
+  does.
+
+- plc4net: an array whose end is given by a length in bytes
+  (the Modbus file record items, the S7 COTP parameters) was read
+  until the position reached that end, so an element that read
+  nothing was read again and again. Such an element now ends the
+  parse with an error that names the array.
+
+- plc4net: a byte array, or an array whose end is given by a
+  length in bytes, took its size from the message as an int
+  and multiplied it by 8 without a check: a size of 2^28 bytes
+  or more wrapped (2^29 + 1 bytes read a single byte), and a
+  negative size failed with an ArgumentOutOfRangeException
+  instead of a parse error. A size that is negative or larger
+  than what is left of the message now fails with a
+  ParseException that names the array, before anything is read.
+
+- plc4net: an array with a count took that count from the message
+  as an int without a check, so a negative count read an empty
+  array, a count of 2^32 or more wrapped, and a count of elements
+  that read nothing grew the list without a bound. A count that
+  is negative, or names more elements than what is left of the
+  message can hold (every element takes at least one bit), now
+  fails with a ParseException that names the array before its
+  first element is read.
+
+- plc4net: a vstring took its length in bits from the message as
+  an int without a check, so a negative length or one that is not
+  a whole number of bytes failed with an
+  ArgumentOutOfRangeException and a length of 2^32 bits or more
+  wrapped. Such a length, or one larger than what is left of the
+  message, now fails with a ParseException that names the field
+  before anything is read.
+
+- plc4py: an array whose end is given by a length in bytes was
+  read element by element until its end, so an element that read
+  nothing or moved the read position back was read again and
+  again. Such an element now ends the parse with an error that
+  names the array, as in plc4j and plc4go.
+
+- plc4py UMAS: an array element address ("A.3") was taken as the
+  whole array for element 0, sized a write by the index instead
+  of one element (so writing element 2 or later failed), and was
+  not checked against the array's bounds. An element is now one
+  element at its offset from the declared lower bound, an index
+  outside the bounds fails, and a read past the first 256 bytes
+  of the block carries the rest in the base offset.
+
+- plc4py UMAS: writing a whole array built a buffer as large as
+  the array bounds the device declared, whatever the application
+  supplied, and filled the elements it did not supply with zeros.
+  The array must now fit one write request (65535 bytes, and the
+  frame size the device declared) and the value must be a list of
+  one value per element; otherwise the write fails with an error.
+
+- plc4py UMAS: a request waited for its answer for as long as
+  the whole read, write or browse ran, and an answer that came
+  after that, or a Modbus error answer, closed the connection.
+  Each request now fails after request-timeout-ms (default 4000,
+  as in plc4j and plc4go), a late answer is dropped, a Modbus
+  error or a lost connection fails the request at once, and the
+  dictionary download is tried again by the next request.
+
+- plc4py UMAS: a connection string without a port failed with a
+  NameError, and one with a unit_identifier option failed as
+  well. The port defaults to 502 and the unit identifier is read
+  from the option.
+
+- plc4py UMAS: an array type name was read with a pattern whose
+  ".." matched any two characters and whose bounds could be
+  empty, so a malformed name gave wrong bounds or failed with an
+  unrelated error, and a negative lower bound was not read. The
+  bounds are now integers separated by "..", and a name without
+  them fails with an error that names the type.
+
+- plc4py UMAS: the variable tree built from the data dictionary
+  listed every path through the struct types, so a struct that
+  contains itself recursed until Python gave up, and structs
+  holding several members of the next struct type, level after
+  level, ran it out of memory. A struct is no longer listed
+  again inside itself, members are listed 16 levels deep and for
+  at most 512 MiB (1 KiB plus the name per member), as in plc4go
+  and plc4j, with a warning where the tree stops.
+
+- plc4py UMAS: the data dictionary download followed the pages
+  of the datatype dictionary and symbol table for as long as the
+  device named a next one, and requested and kept every type
+  definition. It now stops at a page requested before or past
+  16 MiB per table, requests at most 8192 definitions and keeps
+  at most 16 MiB of them with 262144 members, as plc4j does;
+  past that the types are listed without members. Requests at
+  the same time download the dictionary once, and a failed
+  download is tried again.
+
+- plc4py UMAS: every TCP segment received was parsed as exactly
+  one answer, so an answer split across segments failed with an
+  error that closed the connection, and the second of two answers
+  in one segment was dropped and its request timed out. The
+  received bytes are now split into Modbus/TCP frames by the MBAP
+  length field; an answer that does not parse fails its own
+  request and the next frame is still read.
+
+- plc4py UMAS: reads and writes were split into requests by
+  adding up the variable references without the 8 bytes of
+  request header, and a whole array write could carry as many
+  bytes as the device's frame size, so a request could exceed the
+  frame size the device declared; a request could also hold more
+  than the 255 variables its one-byte count can name. Requests now
+  fit the frame size with their header and hold at most 255
+  variables, and a whole array write carries at most the frame
+  size less 17 bytes.
+
+- plc4j UMAS: the data dictionary download requested and kept
+  every type definition the device declared. It now requests
+  at most 8192 and keeps at most 16 MiB of definitions with
+  262144 members, as plc4go does; past that the remaining types
+  are listed without members, as they are once resolving types
+  has taken 128 request timeouts. A new download replaces the
+  last one's types and symbols, concurrent browses download it
+  once, and a failed download is tried again.
+
+- plc4j UMAS: browsing listed every path through the struct
+  types of the data dictionary, so structs holding several
+  members of the next struct type, level after level, ran it
+  out of memory. A browse request now lists members for at
+  most 512 MiB (1 KiB plus the name per member), 16 levels
+  deep, as plc4go does, and logs a warning when it stops there.
+
+- plc4j COTP (S7): a TPKT packet declared longer than any
+  TPDU, or than the TCP buffer holds, stalled the connection
+  for good; it is now dropped and the packets after it are
+  delivered. Packets of the largest TPDU size (8192) are
+  received, packets left queued for want of room are taken up
+  once there is room, and finding the next packet in bytes that
+  do not frame costs time linear in their length.
+
+- plc4j S7: a PLC answering setup communication with a PDU
+  length near 0 made every large read one request per byte; a
+  PDU length below 240 bytes (or below the configured one) now
+  fails the connection. A PLC offering 0 parallel jobs failed
+  the connection; it is now sent one request at a time.
+
+- plc4j Firmata: a sysex message from the board without its
+  0xF7 terminator held back every later message, so pin
+  updates stopped. A sysex now ends at the next status byte,
+  and one longer than 4096 bytes (or than the transport holds)
+  is dropped; the messages after it are delivered.
+
+- plc4j Modbus: an exception response with an exception code
+  the driver does not know failed with a NullPointerException
+  (RTU and ASCII: in the checksum check; TCP: mapping the code)
+  and the request got no answer. The RTU and ASCII checksums are
+  now checked over the received bytes, and the request gets a
+  REMOTE_ERROR response.
+
+- plc4go ADS: after the device reported a new online or symbol
+  version, the connection loaded the tables again but kept the
+  version it had connected with, so every later report loaded
+  them again; the loads ran with the context of the connect
+  call, which has usually ended by then, and a failed load left
+  new data types next to old symbols. As in plc4j, the tables
+  are now replaced together, the version is noted with them, a
+  report during a load is taken up after it, and after 5 loads
+  in a row the connection stops with an error log.
+
+- plc4go ADS: a cyclic subscription was sent to the device as
+  an on-change notification, so values came only when they
+  changed instead of every interval. As in plc4j, a cyclic
+  subscription is now sent as CYCLIC and the others as
+  ON_CHANGE; the connect-time version watches stay ON_CHANGE.
+- plc4go BACnet/IP: a COV notification was delivered to every
+  consumer registered with the subscription request, whatever
+  tag it registered for, so a consumer of one tag also got the
+  values of the request's other tags. It now reaches only the
+  consumers registered for its tag's subscription handle.
+- plc4go BACnet/IP: the connection read its list of
+  subscribers for every incoming COV notification without the
+  lock that a new subscription takes to add to it, a data race
+  when an application subscribed while notifications came in.
+  The list is now read under the lock.
+- plc4go S7: all connections of a driver shared one request
+  limit, set by the PLC that connected last, so a PLC allowing
+  fewer parallel jobs throttled the others and one allowing
+  more got requests it may reject. Each connection now has its
+  own limit, as in plc4j, which ends when the connection closes.
+- plc4j and plc4go: an array whose end is given by a length in
+  bytes or by a termination condition was read element by
+  element until its end was reached, so an element that read
+  nothing (for example a BACnet virtual MAC address table entry
+  whose fields are all optional and absent) or that moved the
+  read position back was read again and again while the list
+  grew until memory ran out. Such an element now ends the parse
+  with an error that names the array; this also covers arrays
+  with a hand-written parser (plc4j PROFINET LLDP, DF1,
+  Firmata), whose LLDP parser ended a truncated last entry as
+  an empty one. A counted array still accepts empty elements
+  but fails on an element that moves the position back.
+- plc4go BACnet/IP: an enumerated value whose tag declared a
+  length of more than 4 bytes was read with a truncated bit
+  length, and the re-read of a vendor proprietary value went
+  back by the declared length, past the start of the value. It
+  now fails with an error; values of up to 4 bytes read as
+  before.
+- plc4j and plc4go ADS: the interval of a subscription was sent
+  to the device in milliseconds, but TwinCAT reads the cycle
+  time of a notification in units of 100 ns, so a 500 ms
+  subscription ran at the PLC task's cycle (every 10 ms, say).
+  The interval is now sent in 100 ns units, 10000 times the
+  value sent before, and subscriptions arrive at the requested
+  interval. The longest interval that fits is about 429 seconds
+  (2^32 - 1 times 100 ns); a longer or a negative one is
+  refused with an error instead of being sent.
+- plc4j ADS: a request the AMS router answers with an AMS error,
+  for example to a target port nothing listens on, failed with
+  "Unexpected response type: AdsErrorResponse". It now fails
+  with the error code, e.g. "The request was answered with AMS
+  error TARGET_PORT_NOT_FOUND (0x6)", as in plc4go.
+- plc4j ADS: on a JVM with a Turkish default locale, a data type
+  name written in lower case with an "i" (int, lint, bit, ...)
+  was not recognised, because upper-casing it gave a dotted
+  capital I. Type names are now folded independent of the
+  locale.
+- plc4j ADS: an array of elements that occupy no bytes, members
+  that overlap at one offset, or a chain of such types in the
+  data type table made reading or subscribing a value loop up
+  to 2^31 times or multiply its values, and run out of memory.
+  Such a value is now an error: a value may nest at most 256
+  levels, at most 1024 of its values may occupy no bytes, each
+  byte may be read at most 64 times, decoding may take an
+  estimated 3 KiB per byte of data, and a chain of enums and
+  aliases is followed at most 64 names.
+- plc4j ADS: browsing a data type table in which a struct holds
+  a member of its own type recursed until the stack overflowed,
+  and one in which each type holds several members of the next
+  listed every path through it and ran out of memory. Such a
+  member is now listed without its members inside itself,
+  members are listed as deep as max-data-type-table-depth, and
+  a browse query lists members for at most an estimated 512 MiB
+  (1 KiB per symbol or member visited plus its address), logs a
+  warning when it stops there, and still lists every symbol.
+- plc4j ADS: a write allocated a buffer of the size the symbol or
+  data type table declares, and padded struct members to their
+  declared offsets, unchecked, so a size or offset near 2 GiB
+  allocated that much. A value larger than one AMS/TCP frame
+  (16 MiB), padding beyond the value and a member outside its
+  struct are now errors. STRING(n) and WSTRING(n) take at most
+  8388607 characters; a longer n no longer overflows, and a
+  malformed STRING( type name no longer throws.
+- plc4j ADS: after the device reported an online change or a new
+  program, the connection loaded the symbol and data type tables
+  again on every later report, as it never noted the new version,
+  subscribed to the versions once more each time and kept
+  symbols the device no longer declared. It now loads the tables
+  once per change into tables that replace the old ones, stays
+  subscribed once, and stops with an error after 5 loads in a
+  row during which the device changed again.
+- plc4j ADS: a subscription request with a symbolic tag that
+  could not be resolved failed as a whole with a
+  NullPointerException, and a tag whose address could no longer
+  be resolved when the request was sent was left out, so the
+  tags after it were paired with the wrong notification handles.
+  Such a tag now gets INVALID_ADDRESS and the others subscribe.
+- plc4go ADS: writing a struct padded each member to the offset
+  the data type table gives it, unchecked, so an offset near
+  4 GiB allocated that much; a STRING(n) with n near 2^31 made
+  the length in bits overflow and the write pad half a
+  gigabyte. A member that lies outside its struct is now an
+  error, a value is written only while it fits in one AMS/TCP
+  frame (16 MiB), and STRING(n) and WSTRING(n) take at most
+  8388607 characters. A struct member that is not stored in the
+  struct, such as a property, is no longer expected in the
+  value and is skipped, as reading does.
+- plc4go ADS: browsing a data type table in which each type
+  holds several members of the next one listed every path
+  through it, a number that grows exponentially with the depth,
+  and ran out of memory; long member names, repeated in every
+  address below them, did the same with fewer members. A browse
+  query now lists members for at most an estimated 512 MiB
+  (1 KiB per member plus its address: about half a million
+  members with short names) across its symbols, logs a warning
+  when it stops there, and still lists every symbol.
+- plc4go UMAS: browsing a data dictionary in which each struct
+  holds several members of the next one, or of itself, listed
+  every path through it and ran out of memory. A struct is no
+  longer listed again inside itself, and a browse query lists
+  members for at most an estimated 512 MiB, as ADS does.
+- plc4go UMAS: the data dictionary download requested and kept
+  every type definition the device declared, without a bound.
+  It now resolves at most 8192 types with 16 MiB of definitions
+  and 262144 members in all, logs a warning past that, and
+  still loads the symbols.
+- plc4go ADS: a data type table from the device in which a
+  struct contains itself, directly or through other types, made
+  reading or subscribing a value of that type recurse until the
+  stack overflowed, which ended the process. An array dimension
+  of elements that occupy no bytes, or members that overlap at
+  one offset, made the decoder loop up to 2^32 times and run out
+  of memory, as did members that overlap and are strings. Such a
+  value is now an error: a value may nest at most 1024 levels,
+  at most 1024 of its values may occupy no bytes, and decoding
+  it may take an estimated 3 KiB of memory per byte of data.
+- plc4j PROFINET (profinet and profinet-ng): a GSDML file that
+  used an attribute or element of a newer GSDML version in its
+  ProfileBody, SystemDefinedSubmoduleList, Input, Output or
+  DataItem (for example Subordinate on a DataItem or a Channel
+  in an Input, GSDML 2.33+) was rejected as a whole and dropped
+  without a message, so its device was not found. Such content
+  is now skipped, and an XML file in the GSD directory that
+  cannot be read is logged as a warning.
+- plc4j PROFINET (profinet and profinet-ng): a GSDML module that
+  declares its submodules through UseableSubmodules (real
+  submodules, e.g. most WAGO 750/753 modules) failed with a
+  NullPointerException when it was configured or found on the
+  device. It now fails with an error that names the module and
+  says that UseableSubmodules are not supported yet. In the
+  profinet driver, the connect now fails with such a GSDML
+  configuration error, which before was only logged as a
+  warning while the connect waited for discovery to time out.
+- plc4j OPC UA: with security-policy=NONE the driver could not
+  connect to a server that sends no certificate (an endpoint
+  with policy None only, e.g. a python asyncua server without
+  one): session activation failed with "The peer sent no
+  certificate where one was required". The certificate is now
+  only required where it is used: a signed or encrypted channel
+  (any security policy other than None), a password the token
+  policy says to encrypt, or a user certificate token, which
+  are still refused without one.
+- plc4j OPC UA: a username and password login under a user
+  token policy of None (only with allow-insecure-credentials)
+  was rejected with BadUserAccessDenied: the driver sent the
+  block that is meant for encryption (length, password, server
+  nonce) as the password. It now sends the password itself and
+  no encryption algorithm.
+- plc4j OPC UA: the client and session nonces came from
+  commons-lang3's RandomUtils, which draws from a secure source
+  only since commons-lang3 3.15; an application that resolved an
+  older commons-lang3 got predictable nonces. They now come from
+  a SecureRandom whatever commons-lang3 version is present.
+- plc4j OPC UA: a server answering Hello with a MaxMessageSize or
+  MaxChunkCount of 0 ("no limit" on its side) switched off the
+  client's own limits on the size and chunk count of a response.
+  The client's limits now always apply. A server announcing a
+  receive buffer too small for any message body is refused with
+  an error.
+- plc4j OPC UA: with security-policy=NONE, a password (or user
+  certificate signature) is only encrypted to (signed over) a
+  server certificate that passes the trust check, as on a
+  secured channel. Such logins without tls.trust-store or
+  server-certificate-file now fail; allow-insecure-credentials=
+  true sends them anyway. Anonymous access is unchanged.
+- plc4j OPC UA: a node's array shape was built with one entry per
+  dimension of the ValueRank the server reported, up to 2^31 of
+  them. A node with more than 64 dimensions, or a dimension larger
+  than an array can hold, now goes without the attributes read
+  from the server, as if they could not be read, and a warning is
+  logged.
+- plc4j OPC UA: the sequence numbers a PublishResponse lists were
+  collected with work growing with the square of their number, and
+  all of them were acknowledged in the next request. They are now
+  collected in linear time, each once, and at most 1024 are
+  acknowledged per request; the server lists the rest again.
+- plc4j OPC UA: publish requests followed the revised publishing
+  interval whatever its value, so a server revising it below 1 ms
+  made the client publish every millisecond. Publish requests now
+  go out at most every 50 ms (or the requested interval, if it is
+  shorter) and at least once an hour.
+- plc4j OPC UA: a browse followed continuation points as long as
+  the server handed out new ones, also with no references in the
+  batches. After 16 batches in a row without references it lists
+  what it found for the node and logs a warning. Continuation
+  points it stops following are released on the server.
+- plc4j OPC UA: every incoming message was decrypted and verified
+  once per request waiting for an answer, so many requests in
+  flight (as a browse sends) made each message cost that many
+  decryptions on the receive thread. It is now decoded once.
+- plc4j OPC UA: the MaxMessageSize and MaxChunkCount of a server's
+  Acknowledge, which say what it accepts in a request, also limited
+  the responses the client accepted. Responses are now limited by
+  encoding.max-message-size and encoding.max-chunk-count only. A
+  request over the server's limits, or over the client's own, is
+  refused before it is sent.
+- plc4j OPC UA: with allow-insecure-credentials=true, a server that
+  sends no certificate and offers a username token policy that
+  encrypts next to one that does not had the login fail for want of
+  a certificate. The token policy that needs none is now chosen.
+- plc4go OPC UA: a username/password login encrypted the password
+  to the server certificate of the CreateSession response, which
+  this driver does not verify. A connection string with a
+  username is now refused before connecting, unless
+  allow-insecure-credentials=true is set (then a warning is
+  logged). Anonymous access is unchanged.
+- plc4j TLS transport: for an address given as an IP address,
+  the server certificate was checked against the name a reverse
+  DNS lookup returned for it. It is now checked against the IP
+  address itself. A device whose certificate lists only a name
+  is now refused when reached by IP address; connect by that
+  name, or set tls.ignore-common-name=true.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is
@@ -170,13 +1966,275 @@ Bug Fixes
   SCR implementation, SPI Fly or a separate SLF4J provider.
   `feature:install plc4j-driver-<name>` is all a Karaf 4.4
   container needs. The build verifies each feature resolves.
+- plc4go BACnet/IP: a segmented read response is limited to the
+  segments and APDU size the read request advertised, and the
+  transaction is aborted (reason buffer-overflow) when a device
+  sends more. Read requests now advertise the configured
+  maxSegmentsAccepted (default 16) instead of "more than 64"; a
+  device that answers a large read with more segments needs a
+  higher maxSegmentsAccepted in the connection string.
+- plc4go connection cache: Close now closes every cached
+  connection, also an idle-expired or dead one and one whose
+  connect was still under way, and waits for the cache's
+  goroutines. A connection returned after Close is closed
+  instead of reconnected, and GetConnection fails after Close.
+  An abandoned lease request no longer leaves a goroutine.
+- plc4go connection cache: Close no longer returns while a
+  lease given back just at its maximum wait time is still
+  closing its connection.
+- plc4go connection cache: the reconnect of a lease given back
+  invalid counts as the cache's own work: Close cancels its
+  connect and waits for it.
+- plc4go KNXnet/IP: closing a connection now closes its UDP
+  socket.
+- plc4go KNXnet/IP: Close waits for the keepalive sender and
+  cancels a heartbeat under way, so no CONNECTIONSTATE_REQUEST
+  runs after Close returned.
+- plc4go KNXnet/IP: a connect cancelled after the
+  CONNECT_REQUEST went out now disconnects a tunnel the gateway
+  still assigns, instead of leaving the slot taken for about
+  two minutes.
+- plc4go KNXnet/IP: a CONNECT_RESPONSE that arrives up to two
+  seconds after the connect timed out now gets its tunnel
+  disconnected, instead of leaving the slot taken for about two
+  minutes.
+- plc4go ADS: values delivered by a subscription were decoded
+  big endian, so every value wider than one byte arrived wrong
+  (an INT of 84 as 21504, a REAL of 4577.0 as 7.9e-40). They are
+  decoded little endian now, as read responses already were.
+- plc4go ADS: when the device closed the connection, the codec
+  went back to reading it at once and logged "error filling
+  buffer: EOF" many times a second, instead of giving up. The
+  closed connection now ends the codec's run as the transport
+  says it should. Closing a connection no longer logs a
+  warning about the closed network connection.
+- plc4go ADS: subscriptions can be unsubscribed. Unsubscribe
+  deletes the device notification behind each handle, and
+  closing a connection deletes the ones it still holds;
+  before, every notification stayed on the device, and a
+  TwinCAT 3 runtime went on sending its samples. A
+  notification the device refuses to add is now an error
+  instead of a subscription that never delivers.
+- plc4go ADS: one failing item no longer spoils a multi-item
+  read. An item the device could not read made every item
+  after it read the wrong bytes, reported OK: the device keeps
+  the failed item's slot in its answer, and the driver did not
+  skip it. Each item is now read from its own slot. A tag that
+  does not resolve, such as a symbol a new program removed, is
+  answered with INVALID_ADDRESS and the other tags are read;
+  before, it failed the whole read.
+- plc4go ADS: Ping asks the device for its device info, as
+  plc4j does, instead of only looking at the connection's own
+  state. A session the device had stopped answering passed the
+  ping, and the connection cache handed it out again.
+- plc4go ADS: a request the AMS router could not deliver, for
+  example to a target net id it does not know, failed with
+  "timeout" after the request timeout, and its answer made the
+  response handler panic. The AMS error in the answer (such as
+  TARGET_HOST_NOT_FOUND) is now returned at once.
+- plc4j TCP transport (S7 through COTP, ADS): a connection the
+  device closed first was never closed on our side, also not by
+  closing the PLC4X connection, and stayed in CLOSE_WAIT with
+  its file descriptor. A client that reconnected after each drop
+  collected one such socket per drop. The socket is now closed
+  as soon as the drop is noticed, as in 0.13.
+- plc4j OPM: an entity field of primitive type float or double
+  failed to read with a ClassCastException; boxed Float and
+  Double fields worked. Both are now filled like their boxed
+  counterparts.
+- plc4j OPM: PlcEntityManager.write() and merge() returned
+  normally when the device rejected a tag, and marked every tag
+  as written. They now throw an OPMException that names each
+  rejected tag with its response code (a tag missing from the
+  response counts as rejected). The tags the device accepted
+  stay written, so a retry writes them again. A setter on a
+  connected entity that the device rejects now says "Unable to
+  write" rather than "Unable to read".
+- plc4j COTP transport (S7): when the COTP handshake failed (no
+  Connection Confirm within handshake-timeout-ms, or a TPDU
+  error from the device), the TCP connection it was made on was
+  left open, with its socket and read thread, until the device
+  closed it. A client retrying such a connection collected one
+  per attempt. The TCP connection is now closed when the
+  handshake fails.
+- plc4go KNXnet/IP: a CONNECT_RESPONSE with status NO_ERROR
+  but without a tunnel connection data block (another block
+  type, or none) made Connect panic. Connect now fails with an
+  error and disconnects the channel the gateway assigned. An
+  incoming L_Data.ind without an extended data frame ended the
+  tunnelling handler, so no group value of the connection was
+  processed after it; such a frame is now skipped.
+- plc4go S7: a PLC whose setup communication reply offers 0
+  parallel jobs (max AMQ callee 0) stopped every later read and
+  write of all S7 connections of the same driver; each waited
+  until its context ended. At least one request at a time is
+  now allowed.
+- plc4go BACnet/IP: registering or unregistering a subscription
+  consumer while a COV notification was delivered could end the
+  process with "concurrent map iteration and map write". The
+  consumers are now guarded by a lock, and called without it, so
+  a consumer may still (un)register consumers when it is called.
+- plc4go ADS: a symbol or data type table entry whose attribute
+  value lacked its terminator failed to parse as a whole. The
+  mspec marks that check shouldFail=false, but a syntax error in
+  the same line made the generator drop the flag; the entry's
+  attributes are now treated as absent, as plc4j already did.
+- Code generation: the mspec parser printed syntax errors to
+  stderr and generated code from whatever it could recover, so a
+  broken mspec built (and silently lost the rest of a line). It
+  now fails with every syntax error of the file, each with file,
+  line and column, also for expressions inside the mspec.
+- plc4j OPM: reading a whole entity (PlcEntityManager.read(),
+  connect(), and a non-getter method of a connected entity) failed
+  at the first tag the device rejected with "Unexpected error
+  during processing", after marking it as fetched. It now fills
+  and caches only the tags answered OK and throws one
+  OPMException naming every rejected tag with its response code.
+- plc4j OPM: an entity field of type char or Character (also as
+  array or list element) failed with a ClassCastException, as a
+  CHAR or WCHAR value comes as a one-character String. Such a
+  field now takes a value of exactly one character; a longer or
+  empty value fails with an OPMException naming the tag.
+- plc4j OPM: the getter and the setter of a connected entity
+  noted a fetch under the field name, while the cache is looked up
+  under the fully qualified name, so cacheDurationMillis only held
+  for values read by connect() and a getter always read the device.
+  Both now note it under the looked-up name, and only after the
+  read or write succeeded.
+- plc4j connection cache: a subscription or unsubscription built
+  with chained calls on a leased connection
+  (builder.addXxx(...).build()) went past the cache, so the
+  subscription was not re-established after the cache recreated
+  the connection, and an error did not invalidate it. Chained
+  calls now stay on the cache's builder.
+- plc4j connection cache: the subscriptions and event listeners
+  made through a lease were only made again on a new connection
+  when the old one failed the validation ping. A connection
+  dropped because an operation on it failed, or by the idle
+  timeout, came back without them; now every new connection
+  gets them.
+- plc4j connection cache: when a driver reports CONNECTION_LOST
+  (S7, EIP, UMAS, KNXnet/IP, Modbus, SLMP, AB-ETH, Firmata,
+  ADS, IEC 60870-5-104, OPC UA), the cache reconnects and makes
+  the recorded subscriptions again at once, also while the
+  connection is leased; the lease goes on with the new
+  connection. Before, a client that held a lease and only
+  waited for subscription events got none after the connection
+  dropped. If the reconnect fails, the next getConnection()
+  tries again.
+- plc4j connection cache: the idle timeout (maxIdleTime, 5
+  minutes by default) closed a connection after its lease was
+  returned even when subscriptions made through the cache were
+  still delivering events on it, so a client that subscribed and
+  gave its lease back stopped getting events. A connection with
+  subscriptions is no longer idle: it stays open until they are
+  unsubscribed and the idle time has passed after that, or the
+  cache is closed or evicts it. A client that leaves without
+  unsubscribing keeps the connection open.
+- plc4j connection cache: a getConnection() that was interrupted,
+  or gave up before the cache's own wait timeout fired, left its
+  request queued; the connection was later handed to that caller,
+  which had already left, and stayed leased until the lease
+  timeout. The request is now withdrawn, and a lease handed over
+  in that moment is returned at once. getConnection() keeps the
+  thread's interrupt status.
+- plc4j connection cache: with closeTimeout 0, a connection
+  listener that closes its lease when it is told DISCONNECTED
+  could deadlock against the lessee closing the same lease while
+  the cache replaced a connection reported lost (or closed the
+  container). The cache now closes such a connection after
+  releasing its lock.
+- plc4j connection cache: when a lease was given back while
+  others waited and connecting for them failed (for example after
+  a reconnect following a reported connection loss failed too),
+  the waiters got the error but the connection stayed marked as
+  leased: every later getConnection() for it waited and timed
+  out until the connection was evicted or the cache closed. It is
+  free again now, and the next getConnection() connects.
+- plc4j connection cache: unsubscribing some of the tags of a
+  subscription made through a lease forgot the whole
+  subscription: the other tags were not made again after the
+  cache recreated the connection, and the idle timeout closed a
+  connection whose other tags still delivered events. The cache
+  now keeps the tags still subscribed, restores only those, and
+  forgets the subscription when its last tag is unsubscribed.
+- plc4j connection cache: a connection closed by closing the
+  cache or by removeCachedConnection() could connect again: a
+  getConnection() that had picked it up just before, a caller
+  waiting for its lease, or a lease given back to it while
+  callers waited opened a new connection that the cache no
+  longer held and never closed. A closed connection now refuses
+  these callers with a PlcConnectionException and does not
+  connect again.
 
-- PLC4Go BACnet/IP read requests now advertise the configured
-  maxSegmentsAccepted value (default 16). Segmented responses
-  stay within the advertised segment count and aggregate byte
-  budget. The driver aborts the read with buffer-overflow when
-  the response exceeds either limit. Configure maxSegmentsAccepted
-  for devices that return larger segmented responses.
+- plc4go: a program using plc4go did not end on SIGINT (Ctrl-C)
+  or SIGTERM: the request transaction package caught both to stop
+  its shared executor, which turned off their default action and
+  stopped the requests of every driver while the program kept
+  running. It no longer catches any signal.
+- plc4go BACnet/IP: the options the driver is registered with
+  reach its request transaction manager, as in the other
+  drivers; a custom executor passed with
+  transactions.WithCustomExecutor was ignored before.
+
+- plc4j KNXnet/IP: connection-type takes LINK_LAYER, RAW or
+  BUSMONITOR in any case, as in plc4go; a value in lower case
+  (connection-type=raw) failed the connection before. An unknown
+  value is refused with a message that names the allowed ones.
+
+- plc4go KNXnet/IP: a connection option with a value it does not
+  take fails the connection, as in plc4j, before anything is
+  opened: group-address-num-levels other than 1, 2 or 3,
+  connection-type other than LINK_LAYER, RAW or BUSMONITOR,
+  request-timeout-ms that is not a number from 1, and buildingKey
+  that is not hex. Before, the
+  default was used instead (with a warning for some of them), so
+  the connection ran with a setting nobody asked for. An option the
+  driver does not know is now reported with a warning.
+
+- plc4go: an optional field that was absent left the parser's nesting
+  depth raised, so a message with many absent optional fields (a
+  BACnet ReadPropertyMultiple answer with a thousand results without
+  an array index, for one) failed to parse with a nesting-depth error.
+  A failed parse inside an optional field now closes what it opened.
+
+- plc4go BACnet/IP: a CreateObject request that names the new object
+  by its identifier only (no object type) made the parser panic. It
+  is parsed now.
+
+- plc4go BACnet/IP: printing or serializing a message that carries an
+  access rule location or time range specifier, a text message
+  priority, an enrollment summary filter, a router entry status or a
+  security response code panicked. They are written like every other
+  enumerated value now.
+
+- S7 (plc4go, plc4j, plc4net): a STRING or WSTRING whose characters
+  were cut off by the end of the frame was returned as a good value
+  with the characters that were there (plc4j and plc4net padded it
+  with zero characters). Reading it is now an error. Missing padding
+  after the characters is still accepted.
+
+- IEC 60870-5-104 (plc4j, plc4go): a frame whose control field has
+  bit 0 set but is none of the known S- or U-format frames (an
+  unknown U-format function, an S-format frame with its reserved
+  octet set) was parsed as a data frame: the connection acknowledged
+  it and passed its payload on as a value. Such a frame is now a
+  parse error.
+
+- C-Bus: a CAL status, extended status, reply, identify reply or
+  write whose command byte declares fewer bytes than the reply or
+  command carries before its data is a parse error in plc4j and
+  plc4go, and so is a network route with a stack depth of 0 and
+  lighting or trigger control labels, media transport control
+  names and security and telephony commands shorter than their
+  fixed bytes. Before, the status bytes, identify data and bridge
+  addresses were read as none, or up to 255 bytes after the message
+  were read as its data.
+
+- C-Bus: plc4go read the raw value of a measurement without its
+  high byte (0x12 0x34 as 0x34). It now reads the value bytes as
+  plc4j does.
+
 
 ==============================================================
 Apache PLC4X 1.0.0

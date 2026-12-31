@@ -19,8 +19,7 @@
 package org.apache.plc4x.java.firmata;
 
 import org.apache.plc4x.java.firmata.configuration.FirmataConfiguration;
-import org.apache.plc4x.java.firmata.configuration.FirmataSerialTransportConfiguration;
-import org.apache.plc4x.java.firmata.configuration.FirmataTcpTransportConfiguration;
+import org.apache.plc4x.java.firmata.configuration.FirmataTransports;
 import org.apache.plc4x.java.firmata.tag.FirmataTag;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
@@ -32,6 +31,7 @@ import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class FirmataDriver extends DriverBase {
 
@@ -52,18 +52,14 @@ public class FirmataDriver extends DriverBase {
 
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("serial".equals(transport.getTransportCode())) {
-            return FirmataSerialTransportConfiguration.class;
-        }
-        if ("tcp".equals(transport.getTransportCode())) {
-            return FirmataTcpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            FirmataTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("serial");
+        return FirmataTransports.defaultTransportCode();
     }
 
     @Override
@@ -73,7 +69,12 @@ public class FirmataDriver extends DriverBase {
         //         and a fallback when the serial transport can't open a
         //         socat-bridged PTY (e.g. on macOS)
         // test:   in-process loopback for the driver testsuite framework
-        return List.of("serial", "tcp", "test");
+        return FirmataTransports.supportedTransportCodes();
+    }
+
+    @Override
+    public Set<Integer> defaultPorts(String transportCode) {
+        return FirmataTransports.defaultPorts(transportCode);
     }
 
     @Override

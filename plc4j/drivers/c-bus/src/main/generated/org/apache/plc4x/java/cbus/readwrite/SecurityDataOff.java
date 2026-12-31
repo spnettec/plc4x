@@ -22,6 +22,8 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
+import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -49,8 +51,13 @@ public class SecurityDataOff extends SecurityData implements Message {
     readBuffer.pushContext(WithOption.WithName("SecurityDataOff"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (1))) {
+      throw new ParseValidationException("a security command is shorter than its argument");
+    }
+
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(((commandTypeContainer.getNumBytes()) - (1)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, (commandTypeContainer.getNumBytes()) - (1), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new SecurityDataBuilderImpl(data);
@@ -60,6 +67,8 @@ public class SecurityDataOff extends SecurityData implements Message {
     writeBuffer.pushContext(WithOption.WithName("SecurityDataOff"));
     int startPos = writeBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Array Field: data
     FieldWriterFactory.writeByteArrayField(data, DataWriterFactory.writeByteArray(writeBuffer, (int) ((data != null) ? data.length : 0)), WithOption.WithName("data"));
 
@@ -76,6 +85,8 @@ public class SecurityDataOff extends SecurityData implements Message {
     int lengthInBits = super.getLengthInBits();
     SecurityDataOff _value = this;
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Array Field: data
     lengthInBits += 8 * ((data != null) ? data.length : 0);
 

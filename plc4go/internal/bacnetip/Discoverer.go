@@ -46,7 +46,8 @@ type Discoverer struct {
 	// discoveryTimeout caps both the WhoIs broadcast loop and the wait for IAm
 	// responses. Originally hardcoded to 60s; configurable via
 	// Configuration.DiscoveryTimeoutSeconds passed through NewDiscovererWithTimeout.
-	discoveryTimeout time.Duration
+	discoveryTimeoutMu sync.RWMutex
+	discoveryTimeout   time.Duration
 
 	passLogToModel bool
 	log            zerolog.Logger
@@ -69,7 +70,9 @@ func (d *Discoverer) SetDiscoveryTimeout(t time.Duration) {
 	if t <= 0 {
 		t = 5 * time.Second
 	}
+	d.discoveryTimeoutMu.Lock()
 	d.discoveryTimeout = t
+	d.discoveryTimeoutMu.Unlock()
 }
 
 func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.PlcDiscoveryItem), discoveryOptions ...options.WithDiscoveryOption) error {
@@ -88,8 +91,17 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 	if err != nil {
 		return errors.Wrap(err, "error building communication channels")
 	}
+	// Closing the sockets ends their readers, also when broadcastAndDiscover fails
+	// after it started some of them.
+	defer func() {
+		for _, channel := range communicationChannels {
+			_ = channel.Close()
+		}
+	}()
 
+	d.discoveryTimeoutMu.RLock()
 	timeout := d.discoveryTimeout
+	d.discoveryTimeoutMu.RUnlock()
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
@@ -111,14 +123,14 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 	case <-time.After(timeout):
 	case <-ctx.Done():
 	}
-	for _, channel := range communicationChannels {
-		_ = channel.Close()
-	}
 	return nil
 }
 
 func (d *Discoverer) broadcastAndDiscover(ctx context.Context, communicationChannels []communicationChannel, specificOptions *protocolSpecificOptions) (chan receivedBvlcMessage, error) {
 	incomingBVLCChannel := make(chan receivedBvlcMessage, 32)
+	// A BBMD gets the WhoIs once, from the first channel that can send to it: every
+	// channel would hand it the same broadcast.
+	bbmdsReached := map[string]bool{}
 	for _, communicationChannelInstance := range communicationChannels {
 		if err := ctx.Err(); err != nil {
 			return incomingBVLCChannel, err
@@ -134,16 +146,20 @@ func (d *Discoverer) broadcastAndDiscover(ctx context.Context, communicationChan
 
 			// serializeWhoIs frames a WhoIs BVLC: an Original-Broadcast-NPDU for a
 			// broadcast (so peers reply with a broadcast IAm), an
-			// Original-Unicast-NPDU for a directed WhoIs.
-			serializeWhoIs := func(directed bool) ([]byte, error) {
+			// Original-Unicast-NPDU for a directed WhoIs and a
+			// Distribute-Broadcast-To-Network for a BBMD.
+			serializeWhoIs := func(framing whoIsFraming) ([]byte, error) {
 				requestWhoIs := driverModel.NewBACnetUnconfirmedServiceRequestWhoIs(lowLimit, highLimit)
 				apdu := driverModel.NewAPDUUnconfirmedRequest(requestWhoIs)
 				control := driverModel.NewNPDUControl(false, false, false, false, driverModel.NPDUNetworkPriority_NORMAL_MESSAGE)
 				npdu := driverModel.NewNPDU(1, control, nil, nil, nil, nil, nil, nil, nil, nil, apdu)
 				var bvlc driverModel.BVLC
-				if directed {
+				switch framing {
+				case whoIsDirected:
 					bvlc = driverModel.NewBVLCOriginalUnicastNPDU(npdu)
-				} else {
+				case whoIsViaBBMD:
+					bvlc = driverModel.NewBVLCDistributeBroadcastToNetwork(npdu)
+				default:
 					bvlc = driverModel.NewBVLCOriginalBroadcastNPDU(npdu)
 				}
 				return bvlc.Serialize()
@@ -151,7 +167,7 @@ func (d *Discoverer) broadcastAndDiscover(ctx context.Context, communicationChan
 
 			// Always broadcast on the interface (standard discovery on a local
 			// subnet).
-			if theBytes, err := serializeWhoIs(false); err != nil {
+			if theBytes, err := serializeWhoIs(whoIsBroadcast); err != nil {
 				return nil, err
 			} else if _, err := communicationChannelInstance.broadcastConnection.WriteTo(theBytes, communicationChannelInstance.broadcastTarget); err != nil {
 				d.log.Debug().Err(err).Msg("Error sending broadcast WhoIs")
@@ -166,7 +182,7 @@ func (d *Discoverer) broadcastAndDiscover(ctx context.Context, communicationChan
 			}
 			directedTargets = append(directedTargets, specificOptions.remoteAddresses...)
 			if len(directedTargets) > 0 {
-				theBytes, err := serializeWhoIs(true)
+				theBytes, err := serializeWhoIs(whoIsDirected)
 				if err != nil {
 					return nil, err
 				}
@@ -179,6 +195,31 @@ func (d *Discoverer) broadcastAndDiscover(ctx context.Context, communicationChan
 					if _, err := communicationChannelInstance.unicastConnection.WriteTo(theBytes, udpAddr); err != nil {
 						d.log.Debug().Err(err).Stringer("target", udpAddr).Msg("Error sending directed WhoIs")
 					}
+				}
+			}
+
+			// And hand it to each BBMD this host is registered with as a foreign
+			// device, from the discovery port: the BBMD broadcasts it on its subnet and
+			// forwards it to its peers, and the IAms come back as Forwarded-NPDUs.
+			if len(specificOptions.bbmdAddresses) > 0 {
+				theBytes, err := serializeWhoIs(whoIsViaBBMD)
+				if err != nil {
+					return nil, err
+				}
+				for _, bbmd := range specificOptions.bbmdAddresses {
+					if bbmdsReached[bbmd] {
+						continue
+					}
+					udpAddr, rerr := resolveBacnetUDPAddr(bbmd, specificOptions.bacNetPort)
+					if rerr != nil {
+						d.log.Warn().Err(rerr).Str("bbmd", bbmd).Msg("invalid BBMD address; skipping")
+						continue
+					}
+					if _, err := communicationChannelInstance.unicastConnection.WriteTo(theBytes, udpAddr); err != nil {
+						d.log.Debug().Err(err).Stringer("bbmd", udpAddr).Msg("Error sending WhoIs to BBMD")
+						continue
+					}
+					bbmdsReached[bbmd] = true
 				}
 			}
 		}
@@ -231,86 +272,45 @@ func (d *Discoverer) broadcastAndDiscover(ctx context.Context, communicationChan
 			}
 		}
 
+		// The unicast and the broadcast connection are one socket (see
+		// buildupCommunicationChannels); one reader per socket. It ends when Discover
+		// closes the socket at the end of the window.
 		d.wg.Go(func() {
-			for {
-				if err := ctx.Err(); err != nil {
-					d.log.Debug().Err(err).Msg("ending")
-					return
-				}
-				blockingReadChan := make(chan bool)
-				d.wg.Go(func() {
-					buf := make([]byte, 4096)
-					n, addr, err := communicationChannelInstance.unicastConnection.ReadFrom(buf)
-					if err != nil {
-						d.log.Debug().Err(err).Msg("Ending unicast receive")
-						blockingReadChan <- false
-						return
-					}
-					d.log.Debug().Stringer("addr", addr).Msg("Received unicast bvlc")
-					ctxForModel := options.GetLoggerContextForModel(ctx, d.log, options.WithPassLoggerToModel(d.passLogToModel))
-					incomingBvlc, err := driverModel.BVLCParse[driverModel.BVLC](ctxForModel, buf[:n])
-					if err != nil {
-						d.log.Warn().Err(err).Msg("Could not parse bvlc")
-						blockingReadChan <- true
-						return
-					}
-					incomingBVLCChannel <- receivedBvlcMessage{incomingBvlc, addr}
-					blockingReadChan <- true
-				})
-				select {
-				case ok := <-blockingReadChan:
-					if !ok {
-						d.log.Debug().Msg("Ending unicast reading")
-						return
-					}
-					d.log.Trace().Msg("Received something unicast")
-				case <-ctx.Done():
-					d.log.Debug().Err(ctx.Err()).Msg("Ending unicast receive")
-					return
-				}
-			}
+			d.receiveBVLCs(ctx, communicationChannelInstance.unicastConnection, incomingBVLCChannel)
 		})
-
-		d.wg.Go(func() {
-			for {
-				if err := ctx.Err(); err != nil {
-					d.log.Debug().Err(err).Msg("ending")
-					return
-				}
-				blockingReadChan := make(chan bool)
-				d.wg.Go(func() {
-					buf := make([]byte, 4096)
-					n, addr, err := communicationChannelInstance.broadcastConnection.ReadFrom(buf)
-					if err != nil {
-						d.log.Debug().Err(err).Msg("Ending broadcast receive")
-						blockingReadChan <- false
-						return
-					}
-					d.log.Debug().Stringer("addr", addr).Msg("Received broadcast bvlc")
-					ctxForModel := options.GetLoggerContextForModel(ctx, d.log, options.WithPassLoggerToModel(d.passLogToModel))
-					incomingBvlc, err := driverModel.BVLCParse[driverModel.BVLC](ctxForModel, buf[:n])
-					if err != nil {
-						d.log.Warn().Err(err).Msg("Could not parse bvlc")
-						blockingReadChan <- true
-					}
-					incomingBVLCChannel <- receivedBvlcMessage{incomingBvlc, addr}
-					blockingReadChan <- true
-				})
-				select {
-				case ok := <-blockingReadChan:
-					if !ok {
-						d.log.Debug().Msg("Ending broadcast reading")
-						return
-					}
-					d.log.Trace().Msg("Received something broadcast")
-				case <-ctx.Done():
-					d.log.Debug().Err(ctx.Err()).Msg("Ending broadcast receive")
-					return
-				}
-			}
-		})
+		if communicationChannelInstance.broadcastConnection != communicationChannelInstance.unicastConnection {
+			d.wg.Go(func() {
+				d.receiveBVLCs(ctx, communicationChannelInstance.broadcastConnection, incomingBVLCChannel)
+			})
+		}
 	}
 	return incomingBVLCChannel, nil
+}
+
+// receiveBVLCs reads the datagrams of one discovery socket and hands each one it
+// can parse to incoming, until the socket is closed or ctx ends. A datagram that
+// does not parse is logged and skipped.
+func (d *Discoverer) receiveBVLCs(ctx context.Context, conn net.PacketConn, incoming chan<- receivedBvlcMessage) {
+	buf := make([]byte, 4096)
+	for {
+		n, addr, err := conn.ReadFrom(buf)
+		if err != nil {
+			d.log.Debug().Err(err).Stringer("local", conn.LocalAddr()).Msg("Ending discovery receive")
+			return
+		}
+		d.log.Debug().Stringer("addr", addr).Msg("Received bvlc")
+		ctxForModel := options.GetLoggerContextForModel(ctx, d.log, options.WithPassLoggerToModel(d.passLogToModel))
+		incomingBvlc, err := driverModel.BVLCParse[driverModel.BVLC](ctxForModel, append([]byte(nil), buf[:n]...))
+		if err != nil {
+			d.log.Warn().Err(err).Stringer("addr", addr).Msg("Could not parse bvlc")
+			continue
+		}
+		select {
+		case incoming <- receivedBvlcMessage{incomingBvlc, addr}:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func (d *Discoverer) handleIncomingBVLCs(ctx context.Context, callback func(event apiModel.PlcDiscoveryItem), incomingBVLCChannel chan receivedBvlcMessage) {
@@ -320,36 +320,54 @@ func (d *Discoverer) handleIncomingBVLCs(ctx context.Context, callback func(even
 			d.log.Debug().Err(ctx.Err()).Msg("Ending incoming BVLC handling")
 			return
 		case receivedBvlc := <-incomingBVLCChannel:
-			var npdu driverModel.NPDU
-			if bvlc, ok := receivedBvlc.bvlc.(interface{ GetNpdu() driverModel.NPDU }); ok {
-				npdu = bvlc.GetNpdu()
+			// The discovery socket shares the BACnet port with whatever else the host
+			// runs on it (SO_REUSEPORT), so it gets datagrams meant for another socket
+			// too: a BBMD's BVLC-Result, which carries no NPDU, a network layer message,
+			// a confirmed request or a reply. Only unconfirmed requests are of use here;
+			// the rest is skipped.
+			npduCarrier, ok := receivedBvlc.bvlc.(interface{ GetNpdu() driverModel.NPDU })
+			if !ok {
+				d.log.Debug().Stringer("addr", receivedBvlc.addr).Type("bvlc", receivedBvlc.bvlc).Msg("Skipping a BVLC without an NPDU")
+				continue
 			}
-			_ = npdu
-			if apdu := npdu.GetApdu(); apdu == nil {
-				nlm := npdu.GetNlm()
-				d.log.Debug().Interface("nlm", nlm).Msg("Got nlm")
+			npdu := npduCarrier.GetNpdu()
+			if npdu == nil {
 				continue
 			}
 			apdu := npdu.GetApdu()
-			if _, ok := apdu.(driverModel.APDUConfirmedRequest); ok {
-				d.log.Debug().Interface("apdu", apdu).Msg("Got apdu")
+			if apdu == nil {
+				d.log.Debug().Interface("nlm", npdu.GetNlm()).Msg("Got nlm")
 				continue
 			}
-			apduUnconfirmedRequest := apdu.(driverModel.APDUUnconfirmedRequest)
+			apduUnconfirmedRequest, ok := apdu.(driverModel.APDUUnconfirmedRequest)
+			if !ok {
+				d.log.Debug().Stringer("addr", receivedBvlc.addr).Type("apdu", apdu).Msg("Skipping an APDU that is no unconfirmed request")
+				continue
+			}
 			serviceRequest := apduUnconfirmedRequest.GetServiceRequest()
+			// A BBMD forwards a broadcast as a Forwarded-NPDU from its own address; the
+			// BVLC header names the B/IP address it came from (Annex J.2.5). That is
+			// the sender, not the BBMD.
+			senderAddr := receivedBvlc.addr
+			if forwarded, ok := receivedBvlc.bvlc.(driverModel.BVLCForwardedNPDU); ok {
+				if ip := forwarded.GetIp(); len(ip) == 4 {
+					senderAddr = &net.UDPAddr{IP: net.IPv4(ip[0], ip[1], ip[2], ip[3]), Port: int(forwarded.GetPort())}
+				}
+			}
 			switch serviceRequest := serviceRequest.(type) {
 			case driverModel.BACnetUnconfirmedServiceRequestIAm:
 				iAm := serviceRequest
-				remoteUrl, err := url.Parse("udp://" + receivedBvlc.addr.String())
+				remoteUrl, err := url.Parse("udp://" + senderAddr.String())
 				if err != nil {
 					d.log.Debug().Err(err).Msg("Error parsing url")
+					continue
 				}
 				// A routed I-Am carries the device's origin as an NPDU source
 				// specifier (SNET/SADR, ASHRAE 135 clause 6.2.4). Surface it as
 				// ready-to-use connection options (the same RemoteNetwork /
 				// RemoteAddress keys the connection URL accepts) so consumers can
 				// reach the device through the relaying router: transport URL =
-				// the router (the frame's UDP source), options = the routed hop.
+				// the router (the frame's sender), options = the routed hop.
 				discoveryOptions := routedOriginOptions(npdu)
 				discoveryEvent := spiModel.NewDefaultPlcDiscoveryItem(
 					"bacnet-ip",
@@ -364,9 +382,10 @@ func (d *Discoverer) handleIncomingBVLCs(ctx context.Context, callback func(even
 				callback(discoveryEvent)
 			case driverModel.BACnetUnconfirmedServiceRequestIHave:
 				iHave := serviceRequest
-				remoteUrl, err := url.Parse("udp://" + receivedBvlc.addr.String())
+				remoteUrl, err := url.Parse("udp://" + senderAddr.String())
 				if err != nil {
 					d.log.Debug().Err(err).Msg("Error parsing url")
+					continue
 				}
 				discoveryEvent := spiModel.NewDefaultPlcDiscoveryItem(
 					"bacnet-ip",
@@ -384,7 +403,16 @@ func (d *Discoverer) handleIncomingBVLCs(ctx context.Context, callback func(even
 	}
 }
 
-func (d *Discoverer) buildupCommunicationChannels(ctx context.Context, interfaces []net.Interface, bacNetPort int) (communicationChannels []communicationChannel, err error) {
+func (d *Discoverer) buildupCommunicationChannels(ctx context.Context, interfaces []net.Interface, bacNetPort int) (_ []communicationChannel, err error) {
+	var communicationChannels []communicationChannel
+	// A failure part way leaves no socket open behind it.
+	defer func() {
+		if err != nil {
+			for _, channel := range communicationChannels {
+				_ = channel.Close()
+			}
+		}
+	}()
 	// Iterate over all network devices of this system.
 	for _, networkInterface := range interfaces {
 		if err := ctx.Err(); err != nil {
@@ -470,7 +498,7 @@ func (d *Discoverer) buildupCommunicationChannels(ctx context.Context, interface
 			})
 		}
 	}
-	return
+	return communicationChannels, nil
 }
 
 func (d *Discoverer) Close() error {
@@ -479,6 +507,15 @@ func (d *Discoverer) Close() error {
 	d.wg.Wait()
 	return nil
 }
+
+// whoIsFraming is how a discovery WhoIs is framed in its BVLC.
+type whoIsFraming int
+
+const (
+	whoIsBroadcast whoIsFraming = iota
+	whoIsDirected
+	whoIsViaBBMD
+)
 
 type receivedBvlcMessage struct {
 	bvlc driverModel.BVLC
@@ -547,7 +584,14 @@ type protocolSpecificOptions struct {
 	// back (through a router/BBMD, or on stacks that learn MACs only from ARP).
 	// Each entry is host only or host:port; port defaults to bacNetPort.
 	remoteAddresses []string
-	whoIsOptions    *struct {
+	// bbmdAddresses, when non-empty, additionally sends the WhoIs to each listed
+	// BBMD as a Distribute-Broadcast-To-Network, which the BBMD broadcasts on its
+	// own subnet and forwards to its peers. A BBMD accepts it only from a
+	// registered foreign device, so the caller lists the BBMDs it holds a
+	// registration with, made from the discovery port (BACnet/IP Annex J.5.2).
+	// Each entry is host only or host:port; port defaults to bacNetPort.
+	bbmdAddresses []string
+	whoIsOptions  *struct {
 		limits *struct {
 			low  uint
 			high uint
@@ -605,6 +649,13 @@ func remoteAddress(addr string) option {
 func remoteAddresses(addrs []string) option {
 	return func(specificOptions *protocolSpecificOptions) error {
 		specificOptions.remoteAddresses = addrs
+		return nil
+	}
+}
+
+func bbmdAddresses(addrs []string) option {
+	return func(specificOptions *protocolSpecificOptions) error {
+		specificOptions.bbmdAddresses = addrs
 		return nil
 	}
 }
@@ -768,6 +819,22 @@ func extractProtocolSpecificOptions(discoveryOptions []options.WithDiscoveryOpti
 		}
 		if len(addrs) > 0 {
 			collectedOptions = append(collectedOptions, remoteAddresses(addrs))
+		}
+	}
+
+	if _, ok := filteredOptionMap["bbmd-addresses"]; ok {
+		joined, err := OneString(filteredOptionMap, "bbmd-addresses")
+		if err != nil {
+			return nil, err
+		}
+		var addrs []string
+		for a := range strings.SplitSeq(joined, ",") {
+			if a = strings.TrimSpace(a); a != "" {
+				addrs = append(addrs, a)
+			}
+		}
+		if len(addrs) > 0 {
+			collectedOptions = append(collectedOptions, bbmdAddresses(addrs))
 		}
 	}
 

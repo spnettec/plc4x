@@ -53,7 +53,9 @@
                     <execution>
                         <id>add-go-sources</id>
                         <phase>generate-sources</phase>
-                        <goals><goal>add-source</goal></goals>
+                        <goals>
+                            <goal>add-source</goal>
+                        </goals>
                         <configuration>
                             <sources>
                                 <source>internal</source>
@@ -66,7 +68,9 @@
                     <execution>
                         <id>add-go-test-sources</id>
                         <phase>generate-test-sources</phase>
-                        <goals><goal>add-test-source</goal></goals>
+                        <goals>
+                            <goal>add-test-source</goal>
+                        </goals>
                         <configuration>
                             <sources>
                                 <source>assets</source>
@@ -597,6 +601,20 @@
                                     <outputDir>${project.basedir}/protocols</outputDir>
                                 </configuration>
                             </execution>
+                            <!-- The connection options, from protocols/iec-60870/.../iec-60870-5-104.options -->
+                            <execution>
+                                <id>generate-driver-iec-60870-5-104-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>iec-60870-5-104</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/iec608705104</outputDir>
+                                </configuration>
+                            </execution>
                             <execution>
                                 <id>generate-driver-iec-60870-5-104</id>
                                 <phase>generate-sources</phase>
@@ -667,6 +685,20 @@
                                     <outputDir>${project.basedir}/protocols</outputDir>
                                 </configuration>
                             </execution>
+                            <!-- The connection options, from protocols/bacnetip/.../bacnetip.options -->
+                            <execution>
+                                <id>generate-driver-bacnetip-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>bacnetip</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/bacnetip</outputDir>
+                                </configuration>
+                            </execution>
                             <execution>
                                 <id>generate-driver-c-bus</id>
                                 <phase>generate-sources</phase>
@@ -678,6 +710,20 @@
                                     <languageName>go</languageName>
                                     <outputFlavor>read-write</outputFlavor>
                                     <outputDir>${project.basedir}/protocols</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/c-bus/.../c-bus.options -->
+                            <execution>
+                                <id>generate-driver-c-bus-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>c-bus</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/cbus</outputDir>
                                 </configuration>
                             </execution>
                             <execution>
@@ -704,6 +750,91 @@
                                     <languageName>go</languageName>
                                     <outputFlavor>read-write</outputFlavor>
                                     <outputDir>${project.basedir}/protocols</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/ads/.../ads.options -->
+                            <execution>
+                                <id>generate-driver-ads-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>ads</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/ads</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/slmp/.../slmp.options -->
+                            <execution>
+                                <id>generate-driver-slmp-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>slmp</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/slmp</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/umas/.../v1/umas.options -->
+                            <execution>
+                                <id>generate-driver-umas-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>umas</protocolName>
+                                    <protocolVersion>1</protocolVersion>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/umas</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/ab-eth/.../ab-eth.options -->
+                            <execution>
+                                <id>generate-driver-ab-eth-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>ab-eth</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/abeth</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/firmata/.../firmata.options -->
+                            <execution>
+                                <id>generate-driver-firmata-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>firmata</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/firmata</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/eip/.../eip.options -->
+                            <execution>
+                                <id>generate-driver-eip-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>eip</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/eip</outputDir>
                                 </configuration>
                             </execution>
                             <execution>
@@ -737,6 +868,20 @@
                                     </options>
                                 </configuration>
                             </execution>
+                            <!-- The connection options, from protocols/knxnetip/.../knxnetip.options -->
+                            <execution>
+                                <id>generate-driver-knxnetip-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>knxnetip</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/knxnetip</outputDir>
+                                </configuration>
+                            </execution>
                             <execution>
                                 <id>generate-driver-modbus</id>
                                 <phase>generate-sources</phase>
@@ -748,6 +893,20 @@
                                     <languageName>go</languageName>
                                     <outputFlavor>read-write</outputFlavor>
                                     <outputDir>${project.basedir}/protocols</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/modbus/.../modbus.options -->
+                            <execution>
+                                <id>generate-driver-modbus-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>modbus</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/modbus</outputDir>
                                 </configuration>
                             </execution>
                             <execution>
@@ -774,6 +933,20 @@
                                     <languageName>go</languageName>
                                     <outputFlavor>read-write</outputFlavor>
                                     <outputDir>${project.basedir}/protocols</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/s7/.../s7.options -->
+                            <execution>
+                                <id>generate-driver-s7-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>s7</protocolName>
+                                    <languageName>go</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
+                                    <outputDir>${project.basedir}/internal/s7</outputDir>
                                 </configuration>
                             </execution>
                             <execution>
@@ -910,4 +1083,3 @@
         </profile>
     </profiles>
 </project>
-

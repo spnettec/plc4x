@@ -59,6 +59,7 @@ func NewGetAttributeListRequest() *_GetAttributeListRequest {
 		CipServiceRequestContract: NewCipServiceRequest(),
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 
@@ -206,6 +207,13 @@ func (m *_GetAttributeListRequest) parse(ctx context.Context, readBuffer utils.R
 	if pullErr := readBuffer.PullContext("GetAttributeListRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for GetAttributeListRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("GetAttributeListRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

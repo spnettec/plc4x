@@ -84,6 +84,7 @@ func NewInformationObjectWithTreeByteTime_STEP_POSITION_INFORMATION(address uint
 		Cp24Time2a: cp24Time2a,
 	}
 	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime)._SubType = _result
+	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -324,6 +325,13 @@ func (m *_InformationObjectWithTreeByteTime_STEP_POSITION_INFORMATION) parse(ctx
 	if pullErr := readBuffer.PullContext("InformationObjectWithTreeByteTime_STEP_POSITION_INFORMATION"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithTreeByteTime_STEP_POSITION_INFORMATION")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithTreeByteTime_STEP_POSITION_INFORMATION")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

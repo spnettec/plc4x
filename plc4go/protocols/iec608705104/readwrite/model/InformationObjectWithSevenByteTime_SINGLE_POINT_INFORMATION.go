@@ -77,6 +77,7 @@ func NewInformationObjectWithSevenByteTime_SINGLE_POINT_INFORMATION(address uint
 		Cp56Time2a: cp56Time2a,
 	}
 	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime)._SubType = _result
+	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -288,6 +289,13 @@ func (m *_InformationObjectWithSevenByteTime_SINGLE_POINT_INFORMATION) parse(ctx
 	if pullErr := readBuffer.PullContext("InformationObjectWithSevenByteTime_SINGLE_POINT_INFORMATION"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithSevenByteTime_SINGLE_POINT_INFORMATION")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithSevenByteTime_SINGLE_POINT_INFORMATION")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

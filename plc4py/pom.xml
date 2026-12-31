@@ -84,7 +84,6 @@
                             </arguments>
                         </configuration>
                     </execution>
-
                     <execution>
                         <!-- Regression test for the Maven -> PEP 440 mapping (SNAPSHOT -> .dev0, -rcN -> rcN, final identity). -->
                         <id>python-version-selftest</id>
@@ -100,7 +99,6 @@
                             </arguments>
                         </configuration>
                     </execution>
-
                     <execution>
                         <id>python-venv</id>
                         <phase>initialize</phase>
@@ -277,6 +275,20 @@
                                     <protocolName>modbus</protocolName>
                                     <languageName>python</languageName>
                                     <outputFlavor>read-write</outputFlavor>
+                                    <outputDir>${project.basedir}/plc4py/protocols</outputDir>
+                                </configuration>
+                            </execution>
+                            <!-- The connection options, from protocols/modbus/.../modbus.options -->
+                            <execution>
+                                <id>generate-modbus-options</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>generate-driver</goal>
+                                </goals>
+                                <configuration>
+                                    <protocolName>modbus</protocolName>
+                                    <languageName>python</languageName>
+                                    <outputFlavor>configuration</outputFlavor>
                                     <outputDir>${project.basedir}/plc4py/protocols</outputDir>
                                 </configuration>
                             </execution>

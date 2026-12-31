@@ -79,11 +79,22 @@ plc4c_return_code plc4c_s7_read_write_associated_query_value_type_parse(plc4x_sp
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) valueLength;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (valueLength);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(data);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       uint8_t* _value = malloc(sizeof(uint8_t));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_unsigned_byte(readBuffer, 8, (uint8_t*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(data, _value);
@@ -116,11 +127,15 @@ plc4c_return_code plc4c_s7_read_write_associated_query_value_type_serialize(plc4
   }
 
   // Array field (data)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->data);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->data);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       uint8_t* _value = (uint8_t*) plc4c_utils_list_get_value(_message->data, curItem);
-      plc4c_spi_write_unsigned_byte(writeBuffer, 8, *_value);
+      _res = plc4c_spi_write_unsigned_byte(writeBuffer, 8, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 

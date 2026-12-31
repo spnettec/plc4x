@@ -65,6 +65,26 @@ namespace org.apache.plc4net.test.spi.drivers
                 ? manager.SubscriptionRequestBuilder.AddChangeOfStateField("x", "D0")
                 : manager.SubscriptionRequestBuilder.AddCyclicField("x", "D0", Interval)).Build().ExecuteAsync());
 
+        // A mock read completes only when the test supplies a reply. If the next
+        // polling interval expires before unsubscription, drain that final read
+        // as the real transport would, even if a preceding assertion failed.
+        private static async Task UnsubscribeAndDrain(PollingSubscriptionManager manager, Reader reader,
+            IPlcSubscriptionResponse response)
+        {
+            var stop = manager.UnsubscriptionRequestBuilder.AddHandles(response.SubscriptionHandles).Build().ExecuteAsync();
+            using var timeout = new CancellationTokenSource(Timeout);
+            while (!stop.IsCompleted)
+            {
+                var available = reader.Calls.Reader.WaitToReadAsync(timeout.Token).AsTask();
+                if (await Task.WhenAny(stop, available) == stop) break;
+                if (!await available) break;
+                if (reader.Calls.Reader.TryRead(out var pending))
+                    Reply(pending, null, PlcResponseCode.RequestTimeout);
+            }
+            timeout.Cancel();
+            await stop.WaitAsync(Timeout);
+        }
+
         [Fact]
         public async Task Cyclic_subscription_delivers_values_and_unsubscribe_drains_a_pending_read()
         {
@@ -96,18 +116,24 @@ namespace org.apache.plc4net.test.spi.drivers
             var reader = new Reader();
             await using var manager = Manager(reader);
             var response = await Subscribe(manager, true);
-            var events = Channel.CreateUnbounded<SubscriptionValueEventArgs>();
-            response.GetSubscriptionHandle("x").PlcSubscriptionEvent += (_, e)
-                => events.Writer.TryWrite((SubscriptionValueEventArgs)e);
-            IPlcValue Value(float x) => list ? new PlcList(new List<IPlcValue> { new PlcREAL(x) }) : new PlcREAL(x);
-            Reply(await Next(reader), Value(1.25f));
-            Reply(await Next(reader), Value(1.25f));
-            var third = await Next(reader);
-            Assert.False(events.Reader.TryRead(out _));
-            Reply(third, Value(1.75f));
-            var changed = await events.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
-            Assert.Equal(1.75f, list ? changed.Value!.GetIndex(0).GetFloat() : changed.Value!.GetFloat());
-            await manager.UnsubscriptionRequestBuilder.AddHandles(response.SubscriptionHandles).Build().ExecuteAsync();
+            try
+            {
+                var events = Channel.CreateUnbounded<SubscriptionValueEventArgs>();
+                response.GetSubscriptionHandle("x").PlcSubscriptionEvent += (_, e)
+                    => events.Writer.TryWrite((SubscriptionValueEventArgs)e);
+                IPlcValue Value(float x) => list ? new PlcList(new List<IPlcValue> { new PlcREAL(x) }) : new PlcREAL(x);
+                Reply(await Next(reader), Value(1.25f));
+                Reply(await Next(reader), Value(1.25f));
+                var third = await Next(reader);
+                try { Assert.False(events.Reader.TryRead(out _)); }
+                finally { Reply(third, Value(1.75f)); }
+                var changed = await events.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+                Assert.Equal(1.75f, list ? changed.Value!.GetIndex(0).GetFloat() : changed.Value!.GetFloat());
+            }
+            finally
+            {
+                await UnsubscribeAndDrain(manager, reader, response);
+            }
         }
 
         [Fact]
@@ -116,16 +142,22 @@ namespace org.apache.plc4net.test.spi.drivers
             var reader = new Reader();
             await using var manager = Manager(reader);
             var response = await Subscribe(manager, true);
-            var events = Channel.CreateUnbounded<SubscriptionValueEventArgs>();
-            response.GetSubscriptionHandle("x").PlcSubscriptionEvent += (_, e) => events.Writer.TryWrite((SubscriptionValueEventArgs)e);
-            Reply(await Next(reader), new PlcINT(1));
-            Reply(await Next(reader), null, PlcResponseCode.RequestTimeout);
-            var error = await events.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
-            Assert.Equal(PlcResponseCode.RequestTimeout, error.ResponseCode);
-            Assert.Null(error.Value);
-            Reply(await Next(reader), new PlcINT(2));
-            Assert.Equal(2, (await events.Reader.ReadAsync().AsTask().WaitAsync(Timeout)).Value!.GetInt());
-            await manager.UnsubscriptionRequestBuilder.AddHandles(response.SubscriptionHandles).Build().ExecuteAsync();
+            try
+            {
+                var events = Channel.CreateUnbounded<SubscriptionValueEventArgs>();
+                response.GetSubscriptionHandle("x").PlcSubscriptionEvent += (_, e) => events.Writer.TryWrite((SubscriptionValueEventArgs)e);
+                Reply(await Next(reader), new PlcINT(1));
+                Reply(await Next(reader), null, PlcResponseCode.RequestTimeout);
+                var error = await events.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+                Assert.Equal(PlcResponseCode.RequestTimeout, error.ResponseCode);
+                Assert.Null(error.Value);
+                Reply(await Next(reader), new PlcINT(2));
+                Assert.Equal(2, (await events.Reader.ReadAsync().AsTask().WaitAsync(Timeout)).Value!.GetInt());
+            }
+            finally
+            {
+                await UnsubscribeAndDrain(manager, reader, response);
+            }
         }
 
         [Fact]

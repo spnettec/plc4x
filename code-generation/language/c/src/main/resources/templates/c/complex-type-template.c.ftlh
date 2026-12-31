@@ -147,14 +147,30 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
   {
             <#if arrayField.isCountArrayField()>
     // Count array
-    uint16_t itemCount = (uint16_t) ${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)};
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+            <#if elementTypeReference.isSimpleTypeReference() && (elementTypeReference.asSimpleTypeReference().orElseThrow().baseType.name() != "VSTRING") && (elementTypeReference.asSimpleTypeReference().orElseThrow().sizeInBits > 0)>
+                <#assign minElementBits = elementTypeReference.asSimpleTypeReference().orElseThrow().sizeInBits>
+            <#else>
+                <#assign minElementBits = 1>
+            </#if>
+    int64_t itemCount = (int64_t) (${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)});
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / ${minElementBits?c})) {
+      free(${arrayField.name});
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       <#-- Inizialize a local variable with the simple type (Intentionally keeping the java-style names so they can be used in expressions) -->
 <#if elementTypeReference.isSimpleTypeReference()>
     <#assign simpleTypeReference = elementTypeReference.asSimpleTypeReference().orElseThrow()>
       ${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}* _value = malloc(sizeof(${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = ${helper.getReadBufferReadMethodCall(simpleTypeReference, "_value", arrayField)};
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(${arrayField.name}, _value);
@@ -172,9 +188,16 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
             <#-- For a length array, we read data till the read position of the buffer reaches a given position -->
             <#elseif arrayField.isLengthArrayField()>
     // Length array
-    uint8_t _${arrayField.name}Length = ${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)};
-    uint8_t ${arrayField.name}EndPos = plc4c_spi_read_get_pos(readBuffer) + _${arrayField.name}Length;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _${arrayField.name}Length = ${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)};
+    if((_${arrayField.name}Length < 0) || (_${arrayField.name}Length > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(${arrayField.name});
+      return PARSE_ERROR;
+    }
+    uint32_t ${arrayField.name}EndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _${arrayField.name}Length;
     while(plc4c_spi_read_get_pos(readBuffer) < ${arrayField.name}EndPos) {
+      uint32_t _${arrayField.name}PosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
                 <#-- Inizialize a local variable with the simple type (Intentionally keeping the java-style names so they can be used in expressions) -->
 <#if elementTypeReference.isSimpleTypeReference()>
     <#assign simpleTypeReference = elementTypeReference.asSimpleTypeReference().orElseThrow()>
@@ -194,12 +217,17 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
       }
       plc4c_utils_list_insert_head_value(${arrayField.name}, _value);
 </#if>
-                <#-- After parsing, update the current position, but only if it's needed -->
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _${arrayField.name}PosBefore) {
+        return PARSE_ERROR;
+      }
     }
             <#-- A terminated array keeps on reading data as long as the termination expression evaluates to false -->
             <#elseif arrayField.isTerminatedArrayField()>
     // Terminated array
     while(!((bool) (${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)}))) {
+      uint32_t _${arrayField.name}PosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
             <#-- Inizialize a local variable with the simple type (Intentionally keeping the java-style names so they can be used in expressions) -->
 <#if elementTypeReference.isSimpleTypeReference()>
     <#assign simpleTypeReference = elementTypeReference.asSimpleTypeReference().orElseThrow()>
@@ -219,7 +247,11 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
       }
       plc4c_utils_list_insert_head_value(${arrayField.name}, _value);
 </#if>
-              <#-- After parsing, update the current position, but only if it's needed -->
+      // The termination looks at the data from the current position on: an element that did not
+      // move it forward would leave the termination unanswered forever.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _${arrayField.name}PosBefore) {
+        return PARSE_ERROR;
+      }
     }
             </#if>
   }
@@ -446,6 +478,14 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
   }<#sep> else </#sep>
             </#list>
             <#break>
+        <#case "validation">
+            <#assign validationField = field.asValidationField().orElseThrow()>
+
+  // Validation Field (${validationField.getDescription().orElse("\"Validation failed\"")})
+  if(!(${helper.toParseExpression(baseType, validationField, validationField.validationExpression, parserArguments)})) {
+    return PARSE_ERROR;
+  }
+            <#break>
         <#case "virtual">
             <#assign virtualField = field.asVirtualField().orElseThrow()>
 
@@ -475,13 +515,17 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_serialize(plc4x_spi_context 
             <#assign elementTypeReference = arrayField.type.elementTypeReference>
 
   // Array field (${arrayField.name})
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
             <#-- When parsing simple types, there is nothing that could require the "lastItem" -->
       ${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}* _value = (${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}*) plc4c_utils_list_get_value(_message-><@fieldName baseType=baseType field=arrayField/>, curItem);
             <#if elementTypeReference.isSimpleTypeReference()>
-      ${helper.getWriteBufferWriteMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), "*_value", arrayField)};
+      _res = ${helper.getWriteBufferWriteMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), "*_value", arrayField)};
+      if(_res != OK) {
+        return _res;
+      }
             <#else>
       _res = ${helper.getCTypeName(elementTypeReference.asNonSimpleTypeReference().orElseThrow().name)}_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value<#--#if helper.getSerializerTerms(field.params.orElse(null))?has_content>, <#list helper.getSerializerTerms(field.params.orElse(null)) as serializerTerm>${helper.toSerializationExpression(baseType, field, serializerTerm, parserArguments)}<#sep>, </#sep></#list></#if-->);
       if(_res != OK) {
@@ -663,8 +707,8 @@ uint16_t ${helper.getCTypeName(type.name)}_length_in_bits(plc4x_spi_context ctx,
   lengthInBits += ${simpleTypeReference.sizeInBits} * plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
                 <#else>
   if(_message-><@fieldName baseType=baseType field=arrayField/> != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message-><@fieldName baseType=baseType field=arrayField/>, curItem);
       lengthInBits += ${helper.getLengthInBitsFunctionNameForComplexTypedField(arrayField)}(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}*) curElement);
     }

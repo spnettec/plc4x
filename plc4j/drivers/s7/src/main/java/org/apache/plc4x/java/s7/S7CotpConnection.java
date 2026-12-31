@@ -87,6 +87,7 @@ import org.apache.plc4x.java.spi.values.PlcSTRING;
 import org.apache.plc4x.java.spi.values.PlcList;
 import org.apache.plc4x.java.spi.values.PlcRawByteArray;
 import org.apache.plc4x.java.spi.values.PlcValueHandler;
+import org.apache.plc4x.java.transport.cotp.config.CotpTransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLogEventType;
 import org.slf4j.Logger;
@@ -116,6 +117,15 @@ public class S7CotpConnection extends ConnectionBase<S7Configuration> {
     /** Safety net so a device that always claims "more data" cannot loop forever. */
     private static final int MAX_SZL_CONTINUATIONS = 16;
 
+    /**
+     * The smallest PDU length S7 devices negotiate (S7-200, LOGO and the smallest S7-300 CPUs
+     * offer 240 bytes). A read too big for one PDU is split into one request per PDU's worth of
+     * data, sent one after another, so a device answering with a PDU length near zero would turn
+     * one read into a request per byte. A shorter PDU length is accepted only when the
+     * configuration asked for one.
+     */
+    static final int MIN_PDU_SIZE = 240;
+
     private static final Logger LOGGER = LoggerFactory.getLogger(S7CotpConnection.class);
 
     private final AtomicInteger tpduGenerator = new AtomicInteger(10);
@@ -134,7 +144,12 @@ public class S7CotpConnection extends ConnectionBase<S7Configuration> {
     public S7CotpConnection(S7Configuration configuration, TransportInstance<?> transportInstance, AuditLog auditLog) {
         super(configuration, transportInstance, auditLog);
         this.driverContext = new S7DriverContext();
-        this.driverContext.applyConfiguration(configuration);
+        // An explicit cotp.tpdu-size keeps pdu-size as it is; otherwise S7Driver.configureTransport derived the
+        // TPDU size from pdu-size and the setup asks for what fits into it.
+        boolean tpduSizeGiven = transportInstance != null
+            && transportInstance.getConfiguration() instanceof CotpTransportConfiguration cotpConfiguration
+            && cotpConfiguration.isTpduSizeGiven();
+        this.driverContext.applyConfiguration(configuration, tpduSizeGiven);
     }
 
     @Override
@@ -430,8 +445,16 @@ public class S7CotpConnection extends ConnectionBase<S7Configuration> {
         S7Message request = new S7MessageRequest(getTpduId(), setup, null);
         return sendInternal(request).thenAccept(response -> {
             if (response.getParameter() instanceof S7ParameterSetupCommunication setupResp) {
+                int minimumPduSize = Math.min(MIN_PDU_SIZE, driverContext.getPduSize());
+                if (setupResp.getPduLength() < minimumPduSize) {
+                    throw new PlcRuntimeException(String.format(
+                        "The PLC negotiated a PDU length of %d bytes, less than the %d bytes every S7 "
+                            + "device supports", setupResp.getPduLength(), minimumPduSize));
+                }
                 driverContext.setMaxAmqCaller(setupResp.getMaxAmqCaller());
-                driverContext.setMaxAmqCallee(setupResp.getMaxAmqCallee());
+                // A PLC that offers no parallel jobs still answers one request at a time; taking
+                // the 0 literally would leave no request able to start.
+                driverContext.setMaxAmqCallee(Math.max(1, setupResp.getMaxAmqCallee()));
                 driverContext.setPduSize(setupResp.getPduLength());
                 setMaxConcurrentRequests(driverContext.getMaxAmqCallee());
             } else {

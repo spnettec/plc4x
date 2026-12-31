@@ -22,7 +22,9 @@ import org.apache.plc4x.java.ads.readwrite.AdsDataType;
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
 import org.apache.plc4x.java.ads.readwrite.AdsDatatypeId;
 import org.apache.plc4x.java.api.types.PlcValueType;
+import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -59,21 +61,83 @@ final class AdsTypeResolution {
     record Leaf(PlcValueType plcValueType, int stringLength) {
     }
 
+    /**
+     * The most a value may take: one AMS/TCP frame. A value is read and written whole, so a larger
+     * one can be neither; the sizes and offsets that would make one larger come from the device.
+     */
+    static final int MAX_VALUE_SIZE = 16 * 1024 * 1024;
+
+    /**
+     * The longest STRING(n) or WSTRING(n) a type name or a type's size may declare: a WSTRING of
+     * this length fills a frame. Its length in bits, which the generated code computes as an int,
+     * stays far below the overflow.
+     */
+    static final int MAX_STRING_LENGTH = MAX_VALUE_SIZE / 2 - 1;
+
     private AdsTypeResolution() {
     }
+
+    /**
+     * The {@code n} of a {@code STRING(n)} or {@code WSTRING(n)}, or {@code -1} when the name is
+     * not one or declares more than {@link #MAX_STRING_LENGTH} characters.
+     */
+    static int sizedStringLength(String name) {
+        int open;
+        if (name.startsWith("STRING(")) {
+            open = "STRING(".length();
+        } else if (name.startsWith("WSTRING(")) {
+            open = "WSTRING(".length();
+        } else {
+            return -1;
+        }
+        int close = name.length() - 1;
+        // Eight digits are more than the bound has, and less than a long overflows on.
+        if (close <= open || close - open > 8 || name.charAt(close) != ')') {
+            return -1;
+        }
+        long length = 0;
+        for (int i = open; i < close; i++) {
+            char c = name.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+            length = length * 10 + (c - '0');
+        }
+        return length <= MAX_STRING_LENGTH ? (int) length : -1;
+    }
+
+    /**
+     * Fails for a STRING or WSTRING whose length is negative or longer than
+     * {@link #MAX_STRING_LENGTH}: whatever the length was derived from, a type name or a size the
+     * device declared, a value that long cannot be sent or received.
+     */
+    static void checkStringLength(PlcValueType type, int stringLength) throws BufferException {
+        if ((type == PlcValueType.STRING || type == PlcValueType.WSTRING)
+            && (stringLength < 0 || stringLength > MAX_STRING_LENGTH)) {
+            throw new BufferException("A " + type + " of " + stringLength + " characters is not one a value can hold:"
+                + " the length must be between 0 and " + MAX_STRING_LENGTH);
+        }
+    }
+
+    /**
+     * How many names a chain of enums, aliases and subranges is followed: real programs name
+     * through a handful at most. The chain comes from the device's data type table, and is walked
+     * for every value decoded of its type.
+     */
+    static final int MAX_ALIAS_CHAIN = 64;
 
     /**
      * Follows an entry that only names another type - an enum, an alias or a subrange - to that
      * type, so a struct alias is decoded as the struct and an enum as its base type. Anything that
      * carries its own layout (members, array dimensions), a pointer and a primitive are returned
-     * as they are. A name that does not resolve, or a chain that comes back to itself, ends the
-     * walk at the last entry that was found.
+     * as they are. A name that does not resolve, a chain that comes back to itself, or one longer
+     * than {@link #MAX_ALIAS_CHAIN}, ends the walk at the last entry that was found.
      */
     static AdsDataTypeTableEntry underlyingType(Map<String, AdsDataTypeTableEntry> dataTypeTable,
                                                 AdsDataTypeTableEntry entry) {
         Set<String> visited = new HashSet<>();
         visited.add(entry.getMainName());
-        while (true) {
+        for (int step = 0; step < MAX_ALIAS_CHAIN; step++) {
             if (!entry.getArrayInfo().isEmpty() || !entry.getChildren().isEmpty() || isPointerType(entry)) {
                 return entry;
             }
@@ -90,6 +154,17 @@ final class AdsTypeResolution {
             }
             entry = target;
         }
+        return entry;
+    }
+
+    /**
+     * {@link #underlyingType}, remembered per entry in {@code resolved}: a decoder or encoder walks
+     * a chain once per type, not once per value.
+     */
+    static AdsDataTypeTableEntry underlyingType(Map<String, AdsDataTypeTableEntry> dataTypeTable,
+                                                AdsDataTypeTableEntry entry,
+                                                Map<AdsDataTypeTableEntry, AdsDataTypeTableEntry> resolved) {
+        return resolved.computeIfAbsent(entry, e -> underlyingType(dataTypeTable, e));
     }
 
     /**
@@ -97,7 +172,11 @@ final class AdsTypeResolution {
      * array, or nothing below can make sense of it.
      */
     static Leaf leafType(Map<String, AdsDataTypeTableEntry> dataTypeTable, AdsDataTypeTableEntry entry) {
-        entry = underlyingType(dataTypeTable, entry);
+        return leafOf(underlyingType(dataTypeTable, entry));
+    }
+
+    /** {@link #leafType} of an entry {@link #underlyingType} already resolved. */
+    static Leaf leafOf(AdsDataTypeTableEntry entry) {
         if (!entry.getArrayInfo().isEmpty() || !entry.getChildren().isEmpty()) {
             return null;
         }
@@ -147,38 +226,33 @@ final class AdsTypeResolution {
         if (name == null || name.isEmpty()) {
             return null;
         }
-        if (name.equals("STRING") || isSized(name, "STRING(")) {
+        if (name.equals("STRING") || (name.startsWith("STRING(") && sizedStringLength(name) >= 0)) {
             return PlcValueType.STRING;
         }
-        if (name.equals("WSTRING") || isSized(name, "WSTRING(")) {
+        if (name.equals("WSTRING") || (name.startsWith("WSTRING(") && sizedStringLength(name) >= 0)) {
             return PlcValueType.WSTRING;
         }
-        String upper = name.toUpperCase(Locale.ROOT);
-        try {
-            PlcValueType type = PlcValueType.valueOf(upper);
-            if (type != PlcValueType.NULL && type != PlcValueType.RAW_BYTE_ARRAY) {
-                return type;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // not a PLC4X value type name; try the ADS spellings
-        }
-        try {
-            return AdsDataType.valueOf(upper).getPlcValueType();
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
+        return PRIMITIVES.get(name.toUpperCase(Locale.ROOT));
     }
 
-    private static boolean isSized(String name, String prefix) {
-        if (!name.startsWith(prefix) || !name.endsWith(")") || name.length() == prefix.length() + 1) {
-            return false;
+    /**
+     * The primitive type names: those of PLC4X's value types, then the ADS spellings. Looked up in
+     * a map rather than by {@code valueOf}, which throws for every name that is not one - and
+     * most names in a data type table are not.
+     */
+    private static final Map<String, PlcValueType> PRIMITIVES = primitives();
+
+    private static Map<String, PlcValueType> primitives() {
+        Map<String, PlcValueType> primitives = new HashMap<>();
+        for (AdsDataType type : AdsDataType.values()) {
+            primitives.put(type.name(), type.getPlcValueType());
         }
-        for (int i = prefix.length(); i < name.length() - 1; i++) {
-            if (!Character.isDigit(name.charAt(i))) {
-                return false;
+        for (PlcValueType type : PlcValueType.values()) {
+            if (type != PlcValueType.NULL && type != PlcValueType.RAW_BYTE_ARRAY) {
+                primitives.put(type.name(), type);
             }
         }
-        return true;
+        return primitives;
     }
 
     private static int stringLength(String name, PlcValueType type, long size) {
@@ -228,9 +302,9 @@ final class AdsTypeResolution {
             case ADST_REAL32 -> new Leaf(PlcValueType.REAL, 0);
             case ADST_REAL64 -> new Leaf(PlcValueType.LREAL, 0);
             // The size holds the terminating zero.
-            case ADST_STRING -> size >= 1 && size - 1 <= Integer.MAX_VALUE
+            case ADST_STRING -> size >= 1 && size - 1 <= MAX_STRING_LENGTH
                 ? new Leaf(PlcValueType.STRING, (int) (size - 1)) : null;
-            case ADST_WSTRING -> size >= 2 && size / 2 - 1 <= Integer.MAX_VALUE
+            case ADST_WSTRING -> size >= 2 && size / 2 - 1 <= MAX_STRING_LENGTH
                 ? new Leaf(PlcValueType.WSTRING, (int) (size / 2 - 1)) : null;
             // A function block or interface without members is stored as a pointer.
             case ADST_BIGTYPE -> {

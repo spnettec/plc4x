@@ -59,13 +59,15 @@ import java.util.function.Consumer;
 
 public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
 
-    private final static ScheduledExecutorService EXECUTOR = newSingleThreadScheduledExecutor(runnable -> new Thread(runnable, "plc4x-opcua-subscription-scheduler"));
+    /** Runs the publishing timers, the publish requests sent at once and the cyclic emitters. */
+    static final ScheduledExecutorService EXECUTOR = newSingleThreadScheduledExecutor(runnable -> new Thread(runnable, "plc4x-opcua-subscription-scheduler"));
 
     private final Logger logger = LoggerFactory.getLogger(OpcuaSubscriptionHandle.class);
     private final Set<Consumer<PlcSubscriptionEvent>> consumers;
     private final Map<String, Consumer<PlcSubscriptionEvent>> tagConsumers;
     private final List<String> tagNames;
     private final Conversation conversation;
+    private final OpcuaPublishPool publishPool;
     private final PlcSubscriptionRequest subscriptionRequest;
     private final OpcuaConnection plcSubscriber;
     private final Long subscriptionId;
@@ -75,37 +77,30 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
 
     private final AtomicLong clientHandles = new AtomicLong(1L);
 
-    private final List<SubscriptionAcknowledgement> outstandingAcknowledgements = new CopyOnWriteArrayList<>();
+    /** Tops the session's publish requests up once per publishing interval. */
     private ScheduledFuture<?> publishTask;
+    /** Set once the subscription is deleted or its connection lost; it does not publish again. */
+    private volatile boolean stopped;
 
     /** Most recent value per tag, used to re-report CYCLIC tags on their own schedule. */
     private final Map<String, PlcResponseItem<PlcValue>> lastValues = new ConcurrentHashMap<>();
     private final List<ScheduledFuture<?>> cyclicTasks = new CopyOnWriteArrayList<>();
 
-    public OpcuaSubscriptionHandle(OpcuaConnection plcSubscriber,
-        Conversation conversation, PlcSubscriptionRequest subscriptionRequest, Long subscriptionId, long cycleTime) {
-        this(plcSubscriber, conversation, subscriptionRequest, subscriptionId, cycleTime, cycleTime, 1L);
+    public OpcuaSubscriptionHandle(OpcuaConnection plcSubscriber, Conversation conversation,
+        OpcuaPublishPool publishPool, PlcSubscriptionRequest subscriptionRequest, Long subscriptionId, long cycleTime) {
+        this(plcSubscriber, conversation, publishPool, subscriptionRequest, subscriptionId, cycleTime, cycleTime, 1L);
     }
 
     /**
-     * @param cycleTime        the publishing interval that was requested
-     * @param revisedCycleTime the publishing interval the server granted; the publish request
-     *                         cadence and its timeouts are derived from this one
-     */
-    public OpcuaSubscriptionHandle(OpcuaConnection plcSubscriber,
-                                   Conversation conversation, PlcSubscriptionRequest subscriptionRequest, Long subscriptionId,
-                                   long cycleTime, long revisedCycleTime) {
-        this(plcSubscriber, conversation, subscriptionRequest, subscriptionId, cycleTime, revisedCycleTime, 1L);
-    }
-
-    /**
+     * @param publishPool      the session's publish requests, which hand this subscription the
+     *                         notifications the server sends for it
      * @param cycleTime        the publishing interval that was requested
      * @param revisedCycleTime the publishing interval the server granted; the publish request
      *                         cadence and its timeouts are derived from this one
      * @param queueSize        server-side queue depth per change-of-state monitored item
      */
-    public OpcuaSubscriptionHandle(OpcuaConnection plcSubscriber,
-        Conversation conversation, PlcSubscriptionRequest subscriptionRequest, Long subscriptionId,
+    public OpcuaSubscriptionHandle(OpcuaConnection plcSubscriber, Conversation conversation,
+        OpcuaPublishPool publishPool, PlcSubscriptionRequest subscriptionRequest, Long subscriptionId,
         long cycleTime, long revisedCycleTime, long queueSize) {
         // Consumers are added and removed from the caller's thread while the publish and cyclic
         // threads iterate them, so both have to tolerate concurrent modification.
@@ -114,6 +109,7 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
         this.subscriptionRequest = subscriptionRequest;
         this.tagNames = new ArrayList<>(subscriptionRequest.getTagNames());
         this.conversation = conversation;
+        this.publishPool = publishPool;
         this.subscriptionId = subscriptionId;
         this.plcSubscriber = plcSubscriber;
         this.cycleTime = cycleTime;
@@ -230,69 +226,67 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
                     }
                 }
 
-                logger.trace("Scheduling publish event for subscription {}", subscriptionId);
-                publishTask = EXECUTOR.scheduleAtFixedRate(this::sendPublishRequest, revisedCycleTime / 2, revisedCycleTime, TimeUnit.MILLISECONDS);
-                startCyclicEmitters();
+                startPublishing();
                 return this;
             });
     }
 
     /**
-     * Main subscriber loop. For subscription, we still need to send a request the server on every cycle.
-     * Which includes a request for an update of the previously agreed upon list of tags.
-     * The server will respond at most once every cycle.
+     * Counts the subscription into the session's publish requests and starts its timers, unless it
+     * was stopped while its monitored items were being created.
      */
-    private void sendPublishRequest() {
-        RequestHeader requestHeader = conversation.createRequestHeader(this.revisedCycleTime * 10);
-
-        //Make a copy of the outstanding requests, so it isn't modified while we are putting the ack list together.
-        List<SubscriptionAcknowledgement> acks = new ArrayList<>(outstandingAcknowledgements);
-        // do not send -1 when requesting publish, the -1 value indicates NULL value
-        // which might result in corruption of subscription for some servers
-        int ackLength = acks.size();
-        outstandingAcknowledgements.removeAll(acks);
-
-        PublishRequest publishRequest = new PublishRequest(requestHeader, acks);
-        logger.trace("Sent publish request with {} acks", ackLength);
-        //  Create Consumer for the response message, error and timeout to be sent to the Secure Channel
-        conversation.submit(publishRequest, PublishResponse.class).thenAccept(responseMessage -> {
-            for (long availableSequenceNumber : responseMessage.getAvailableSequenceNumbers()) {
-                outstandingAcknowledgements.add(new SubscriptionAcknowledgement(this.subscriptionId, availableSequenceNumber));
-            }
-
-            NotificationMessage message = responseMessage.getNotificationMessage();
-            if (message.getNotificationData() != null) {
-                for (ExtensionObject notificationMessage : message.getNotificationData()) {
-                    ExtensionObjectDefinition notification = notificationMessage.getBody();
-                    if (notification instanceof DataChangeNotification data) {
-                        logger.trace("Found a Data Change Notification");
-                        if (!data.getMonitoredItems().isEmpty()) {
-                            onMonitoredValue(data.getMonitoredItems());
-                        }
-                    } else if (notification instanceof EventNotificationList data) {
-                        logger.trace("Found a Event Notification");
-                        if (!data.getEvents().isEmpty()) {
-                            onEventNotification(data.getEvents());
-                        }
-                    } else {
-                        logger.warn("Unsupported Notification type {}", notification.getClass().getName());
-                    }
-                }
-            }
-        }).whenComplete((result, error) -> {
-            if (error != null) {
-                logger.warn("Publish request of subscription {} resulted in error reported by server", subscriptionId, error);
-            } else {
-                logger.trace("Completed publish request for subscription {}", subscriptionId);
-            }
-        });
+    private synchronized void startPublishing() {
+        if (stopped) {
+            return;
+        }
+        logger.trace("Scheduling publish event for subscription {}", subscriptionId);
+        publishPool.startPublishing(this);
+        publishTask = EXECUTOR.scheduleAtFixedRate(publishPool::fill, revisedCycleTime, revisedCycleTime, TimeUnit.MILLISECONDS);
+        startCyclicEmitters();
     }
 
+    /** Whether the subscription was unsubscribed or its connection lost. */
+    boolean isStopped() {
+        return stopped;
+    }
+
+    /** Counts the subscription out of the session's publish requests for good. */
+    private synchronized void stopPublishing() {
+        stopped = true;
+        publishPool.stopPublishing(this);
+    }
+
+    /**
+     * Takes the notifications of a PublishResponse the server sent for this subscription. The
+     * session's {@link OpcuaPublishPool} hands them over; a keep-alive carries none.
+     */
+    void onNotificationMessage(NotificationMessage message) {
+        if (message.getNotificationData() == null) {
+            return;
+        }
+        for (ExtensionObject notificationMessage : message.getNotificationData()) {
+            ExtensionObjectDefinition notification = notificationMessage.getBody();
+            if (notification instanceof DataChangeNotification data) {
+                logger.trace("Found a Data Change Notification");
+                if (!data.getMonitoredItems().isEmpty()) {
+                    onMonitoredValue(data.getMonitoredItems());
+                }
+            } else if (notification instanceof EventNotificationList data) {
+                logger.trace("Found a Event Notification");
+                if (!data.getEvents().isEmpty()) {
+                    onEventNotification(data.getEvents());
+                }
+            } else {
+                logger.warn("Unsupported Notification type {}", notification.getClass().getName());
+            }
+        }
+    }
 
     /**
      * Stop the subscriber either on disconnect or on error
      */
     public void stopSubscriber() {
+        stopPublishing();
         RequestHeader requestHeader = conversation.createRequestHeader(this.revisedCycleTime * 10);
         List<Long> subscriptions = Collections.singletonList(subscriptionId);
         DeleteSubscriptionsRequest deleteSubscriptionRequest = new DeleteSubscriptionsRequest(requestHeader, subscriptions);
@@ -310,7 +304,16 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
             });
     }
 
-    private void cancelScheduledTasks() {
+    /**
+     * Stops the publish loop and the cyclic emitters when the connection is lost. Nothing is sent:
+     * there is no transport left to send the deletion on.
+     */
+    public void onConnectionLost() {
+        stopPublishing();
+        cancelScheduledTasks();
+    }
+
+    private synchronized void cancelScheduledTasks() {
         if (publishTask != null) {
             publishTask.cancel(true);
             publishTask = null;
@@ -490,6 +493,11 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
 
     public Long getSubscriptionId() {
         return subscriptionId;
+    }
+
+    /** The publishing interval the server granted, in milliseconds. */
+    long getRevisedCycleTime() {
+        return revisedCycleTime;
     }
 
 }

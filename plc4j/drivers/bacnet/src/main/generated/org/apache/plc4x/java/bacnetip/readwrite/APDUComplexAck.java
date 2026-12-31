@@ -23,7 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -172,7 +172,7 @@ public class APDUComplexAck extends APDU implements Message {
 
     // Validation Field
     if(!((((!(segmentedMessage)) && ((serviceAck) != (null)))) || ((((segmentedMessage) && ((sequenceNumber) != (null))) && ((proposedWindowSize) != (null)))))) {
-      throw new ParseAssertException("service ack should be set");
+      throw new ParseValidationException("service ack should be set");
     }
 
     // Optional Field (conditional): segmentServiceChoice
@@ -182,7 +182,7 @@ public class APDUComplexAck extends APDU implements Message {
     int segmentReduction = FieldReaderFactory.readVirtualField(int.class, ((((segmentServiceChoice) != (null))) ? ((apduHeaderReduction) + (1)) : apduHeaderReduction), WithOption.WithName("segmentReduction"));
 
     // Array Field: segment
-    byte[] segment = readBuffer.readBits(Math.toIntExact(((segmentedMessage) ? (((((apduLength) > (0))) ? ((apduLength) - (segmentReduction)) : 0)) : 0)), WithOption.WithName("segment"));
+    byte[] segment = FieldReaderFactory.readByteArrayField(readBuffer, ((segmentedMessage) ? (((((apduLength) > (0))) ? ((apduLength) - (segmentReduction)) : 0)) : 0), WithOption.WithName("segment"));
 
     readBuffer.popContext();
     return new APDUBuilderImpl(segmentedMessage, moreFollows, originalInvokeId, sequenceNumber, proposedWindowSize, serviceAck, segmentServiceChoice, segment);

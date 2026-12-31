@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
@@ -162,7 +163,16 @@ func (m TagHandler) ParseTag(query string) (apiModel.PlcTag, error) {
 		}
 		plcValueType, ok := apiValues.PlcValueTypeByName(adsDataTypeName)
 		if !ok {
-			return nil, fmt.Errorf("invalid ads data type")
+			// A type name is an identifier, and IEC 61131-3 identifiers are case insensitive:
+			// "int" names INT, as it does in plc4j.
+			adsDataTypeName = strings.ToUpper(adsDataTypeName)
+			plcValueType, ok = apiValues.PlcValueTypeByName(adsDataTypeName)
+		}
+		// A name that is no type plc4x knows may be one of the device's data type table, such
+		// as an enum (0x4040/0x82:E_MODE); it is looked up there when the address is used.
+		tableTypeName := ""
+		if !ok {
+			plcValueType, tableTypeName = apiValues.NULL, match["adsDataType"]
 		}
 
 		// The selection goes through the shared parser, so plc4go accepts exactly what plc4j
@@ -176,7 +186,15 @@ func (m TagHandler) ParseTag(query string) (apiModel.PlcTag, error) {
 			return nil, err
 		}
 
-		return model.NewDirectAdsPlcTag(indexGroup, indexOffset, plcValueType, model.NONE, arrayInfo)
+		tag := model.DirectPlcTag{
+			IndexGroup:   indexGroup,
+			IndexOffset:  indexOffset,
+			ValueType:    plcValueType,
+			StringLength: model.NONE,
+			DataTypeName: tableTypeName,
+		}
+		tag.ArrayInfo = arrayInfo
+		return tag, nil
 	} else if match := utils.GetSubgroupMatches(m.symbolicAdsTag, query); match != nil {
 		// A symbolic address is anything that is not a direct one, so an address that looks
 		// direct but does not parse would otherwise be accepted here as a symbol name of its

@@ -77,6 +77,7 @@ func NewInformationObjectWithoutTime_BITSTRING_OF_32_BIT(address uint32, bsi Bin
 		Qds:                                  qds,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -288,6 +289,13 @@ func (m *_InformationObjectWithoutTime_BITSTRING_OF_32_BIT) parse(ctx context.Co
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_BITSTRING_OF_32_BIT"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_BITSTRING_OF_32_BIT")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_BITSTRING_OF_32_BIT")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

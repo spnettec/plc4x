@@ -50,9 +50,8 @@ public class ProfinetProfileBody {
                 case "DeviceIdentity" -> result.deviceIdentity = property.object(ProfinetDeviceIdentity::fromXml);
                 case "DeviceFunction" -> result.deviceFunction = property.object(ProfinetDeviceFunction::fromXml);
                 case "ApplicationProcess" -> result.applicationProcess = property.object(ProfinetApplicationProcess::fromXml);
-                // Keep rejecting scalar text where an object is required.
                 default -> {
-                    // The fork's Jackson 3 mapping tolerates vendor extension properties.
+                    // Not used by the driver.
                 }
             }
         }

@@ -22,6 +22,7 @@ package ads
 import (
 	"context"
 	"encoding/binary"
+	"math"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -46,6 +47,16 @@ func (m *Connection) UnsubscriptionRequestBuilder() apiModel.PlcUnsubscriptionRe
 func (m *Connection) Subscribe(ctx context.Context, subscriptionRequest apiModel.PlcSubscriptionRequest) <-chan apiModel.PlcSubscriptionRequestResult {
 	defaultSubscriptionRequest := subscriptionRequest.(*spiModel.DefaultPlcSubscriptionRequest)
 
+	// An interval the device cannot take refuses the whole request before anything is added on
+	// the device, as in the Java driver.
+	for _, tagName := range subscriptionRequest.GetTagNames() {
+		if _, err := notificationTime(defaultSubscriptionRequest.GetInterval(tagName)); err != nil {
+			resultChan := make(chan apiModel.PlcSubscriptionRequestResult, 1)
+			resultChan <- spiModel.NewDefaultPlcSubscriptionRequestResult(subscriptionRequest, nil, errors.Wrapf(err, "tag %s", tagName))
+			return resultChan
+		}
+	}
+
 	// Subscription requests are unfortunately now supported as multi-item requests,
 	// so we have to send one subscription request for every tag.
 	// Prepare the subscription requests, by ensuring any symbolic tags are correctly resolved
@@ -54,22 +65,13 @@ func (m *Connection) Subscribe(ctx context.Context, subscriptionRequest apiModel
 	subResults := map[string]apiModel.PlcSubscriptionRequestResult{}
 	// Iterate over all requests and add the result-channels to the list
 	for _, tagName := range subscriptionRequest.GetTagNames() {
-		tag := subscriptionRequest.GetTag(tagName)
-		var directTag dirverModel.DirectPlcTag
-		switch tag.(type) {
-		case dirverModel.DirectPlcTag:
-			directTag = tag.(dirverModel.DirectPlcTag)
-		case dirverModel.SymbolicPlcTag:
-			symbolicTag := tag.(dirverModel.SymbolicPlcTag)
-			directTagPtr, err := m.driverContext.getDirectTagForSymbolTag(symbolicTag)
-			if err != nil {
-				m.log.Warn().Err(err).Str("tagName", tagName).Msg("error resolving symbolic tag for subscription")
-				subResults[tagName] = spiModel.NewDefaultPlcSubscriptionRequestResult(subscriptionRequest, nil, errors.Wrap(err, "error resolving symbolic tag"))
-				continue
-			}
-			directTag = *directTagPtr
-		default:
-			subResults[tagName] = spiModel.NewDefaultPlcSubscriptionRequestResult(subscriptionRequest, nil, errors.New("invalid tag type"))
+		// A tag is resolved as a read of it is: a symbolic address to the element, range or member
+		// it names, a direct address with its selection. The notification then watches exactly what
+		// that read would read.
+		directTag, err := m.directTagFor(ctx, subscriptionRequest.GetTag(tagName))
+		if err != nil {
+			m.log.Warn().Err(err).Str("tagName", tagName).Msg("error resolving tag for subscription")
+			subResults[tagName] = spiModel.NewDefaultPlcSubscriptionRequestResult(subscriptionRequest, nil, errors.Wrapf(err, "error resolving tag %s", tagName))
 			continue
 		}
 
@@ -79,7 +81,7 @@ func (m *Connection) Subscribe(ctx context.Context, subscriptionRequest apiModel
 		subSubscriptionRequests[tagName] = spiModel.NewDefaultPlcSubscriptionRequest(
 			m,
 			[]string{tagName},
-			map[string]apiModel.PlcSubscriptionTag{tagName: directTag},
+			map[string]apiModel.PlcSubscriptionTag{tagName: *directTag},
 			map[string]apiModel.PlcSubscriptionType{tagName: subscriptionType},
 			map[string]time.Duration{tagName: interval},
 			map[string][]apiModel.PlcSubscriptionEventConsumer{tagName: preRegisteredConsumers},
@@ -131,6 +133,22 @@ func (m *Connection) Subscribe(ctx context.Context, subscriptionRequest apiModel
 	return globalResultChannel
 }
 
+// maxNotificationTime is the longest time an AddDeviceNotification can carry: its cycle time and
+// maximum delay are 32-bit fields in units of 100 ns, so about 429 s.
+const maxNotificationTime = time.Duration(math.MaxUint32) * 100 * time.Nanosecond
+
+// notificationTime converts a time into the units of the cycle time and the maximum delay of an
+// AddDeviceNotification: 100 ns, as TwinCAT 2 and 3 read them (GH-2917), not milliseconds. A time
+// the field cannot hold is an error. (Both fields are times only in the transmission modes the
+// driver sends, CYCLIC and ON_CHANGE: in the two "in context" modes the cycle time field carries
+// a task context number.)
+func notificationTime(interval time.Duration) (uint32, error) {
+	if interval < 0 || interval > maxNotificationTime {
+		return 0, errors.Errorf("an ADS notification interval must be between 0 and %s, not %s", maxNotificationTime, interval)
+	}
+	return uint32(interval / 100), nil
+}
+
 func (m *Connection) subscribe(ctx context.Context, subscriptionRequest apiModel.PlcSubscriptionRequest) <-chan apiModel.PlcSubscriptionRequestResult {
 	responseChan := make(chan apiModel.PlcSubscriptionRequestResult, 1)
 	m.wg.Go(func() {
@@ -155,10 +173,24 @@ func (m *Connection) subscribe(ctx context.Context, subscriptionRequest apiModel
 			directTag.DataType = dataType
 		}
 
-		// The requested interval is the device's cycle time for checking the value (in ms on
-		// the wire, matching the Java driver); 0 leaves the check cycle to the device.
-		cycleTime := uint32(subscriptionRequest.(*spiModel.DefaultPlcSubscriptionRequest).GetInterval(tagName).Milliseconds())
-		response, err := m.ExecuteAdsAddDeviceNotificationRequest(ctx, directTag.IndexGroup, directTag.IndexOffset, directTag.DataType.GetSize(), model.AdsTransMode_ON_CHANGE, 0, cycleTime)
+		// The requested interval is the device's cycle time for checking the value; 0 leaves the
+		// check cycle to the device.
+		cycleTime, err := notificationTime(subscriptionRequest.(*spiModel.DefaultPlcSubscriptionRequest).GetInterval(tagName))
+		if err != nil {
+			utils.DeliverResult(m.log, responseChan, spiModel.NewDefaultPlcSubscriptionRequestResult(
+				subscriptionRequest,
+				nil,
+				errors.Wrapf(err, "tag %s", tagName),
+			))
+			return
+		}
+		// As in plc4j: a cyclic subscription is reported every cycle time, any other kind when
+		// the value changes, checked every cycle time.
+		transmissionMode := model.AdsTransMode_ON_CHANGE
+		if subscriptionRequest.(*spiModel.DefaultPlcSubscriptionRequest).GetType(tagName) == apiModel.SubscriptionCyclic {
+			transmissionMode = model.AdsTransMode_CYCLIC
+		}
+		response, err := m.ExecuteAdsAddDeviceNotificationRequest(ctx, directTag.IndexGroup, directTag.IndexOffset, directTag.TransferSizeInBytes(), transmissionMode, 0, cycleTime)
 		if err != nil {
 			utils.DeliverResult(m.log, responseChan, spiModel.NewDefaultPlcSubscriptionRequestResult(
 				subscriptionRequest,
@@ -277,9 +309,10 @@ func (m *Connection) handleIncomingDeviceNotificationRequest(deviceNotificationR
 			// is not: without the byte order every multi-byte value would be read reversed.
 			readBuffer := utils.NewReadBufferByteBased(sample.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 
-			// Parse the data according to theÏ type data stored in the tag
+			// Decode the data as a read of the same tag decodes it: the element or range the
+			// address selected, out of the bytes the notification watches.
 			directTag := adsSubscriptionHandler.GetDirectTag()
-			plcValue, err := m.parsePlcValue(directTag.DataType, directTag.DataType.GetArrayInfo(), readBuffer)
+			plcValue, err := m.parseTagValue(&directTag, readBuffer, uint64(directTag.TransferSizeInBytes()))
 			if err != nil {
 				continue
 			}

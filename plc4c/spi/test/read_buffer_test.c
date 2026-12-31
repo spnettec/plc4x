@@ -20,6 +20,8 @@
 
 #include <plc4c/spi/system_private.h>
 #include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
 #include <unity.h>
 
 void test_plc4c_spi_read_buffer_create_args(
@@ -196,6 +198,8 @@ void test_plc4c_spi_read_peek_byte(void) {
 
   // These should fail
   test_plc4c_spi_read_peek_byte_args(read_buffer, 8, OUT_OF_RANGE, 0);
+  // The byte after the last one (curPosByte 2 + 6 = the buffer's length).
+  test_plc4c_spi_read_peek_byte_args(read_buffer, 6, OUT_OF_RANGE, 0);
 }
 
 void test_plc4c_spi_read_read_bit_args(plc4c_spi_read_buffer* read_buffer,
@@ -728,11 +732,142 @@ void test_plc4c_spi_read_string(void) {
     // Read the only part of a long (having to fill up 1s)
 }
 
+static void assert_reads_string(uint8_t* data, uint16_t length, uint32_t num_bits, char* encoding,
+                                char* expected) {
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(data, length, &read_buffer));
+  char* value = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_string(read_buffer, num_bits, encoding, &value));
+  TEST_ASSERT_EQUAL_STRING(expected, value);
+  // All the bytes of the field are read, also those after the end of the string.
+  TEST_ASSERT_EQUAL_UINT32(num_bits / 8, plc4c_spi_read_get_pos(read_buffer));
+  free(value);
+  plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
+// Strings are read as plc4go reads them: up to the first 0, UTF-16 decoded into UTF-8, and only
+// from bytes the buffer has (the data is a heap block of its size, so -fsanitize=address shows a
+// read past it).
+void test_plc4c_spi_read_string_encodings(void) {
+  uint8_t* data = malloc(300);
+  memcpy(data, "Hurz\0xy", 7);
+  assert_reads_string(data, 7, 56, "UTF8", "Hurz");
+  assert_reads_string(data, 7, 32, "UTF-8", "Hurz");
+  assert_reads_string(data, 7, 32, "ASCII", "Hurz");
+
+  // U+00E4, U+20AC, U+1F600 (a pair), an unpaired surrogate, then the end.
+  uint8_t wide[] = {0x00, 0xE4, 0x20, 0xAC, 0xD8, 0x3D, 0xDE, 0x00, 0xDC, 0x00, 0x00, 0x00, 0x00, 'x'};
+  memcpy(data, wide, sizeof(wide));
+  assert_reads_string(data, sizeof(wide), 112, "UTF16BE",
+                      "\xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80\xEF\xBF\xBD");
+  assert_reads_string(data, sizeof(wide), 16, "UTF16", "\xC3\xA4");
+  uint8_t little[] = {0xE4, 0x00, 'a', 0x00};
+  memcpy(data, little, sizeof(little));
+  assert_reads_string(data, sizeof(little), 32, "UTF16LE", "\xC3\xA4" "a");
+
+  // A string of more than 255 bits is not cut to the low byte of its length.
+  memset(data, 'a', 300);
+  data[299] = 0;
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(data, 300, &read_buffer));
+  char* value = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_string(read_buffer, 300 * 8, "UTF8", &value));
+  TEST_ASSERT_EQUAL_size_t(299, strlen(value));
+  free(value);
+
+  // Fewer bytes than the field has, and an encoding it does not know.
+  read_buffer->curPosByte = 296;
+  value = NULL;
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_read_string(read_buffer, 64, "UTF8", &value));
+  TEST_ASSERT_NULL(value);
+  TEST_ASSERT_EQUAL_INT(INVALID_ARGUMENT, plc4c_spi_read_string(read_buffer, 8, "EBCDIC", &value));
+  TEST_ASSERT_EQUAL_INT(INVALID_ARGUMENT, plc4c_spi_read_string(read_buffer, 8, NULL, &value));
+  TEST_ASSERT_NULL(value);
+  plc4c_spi_read_buffer_destroy(read_buffer);
+  free(data);
+
+  TEST_ASSERT_EQUAL_INT(0, plc4c_spi_utf8_first_code_point(""));
+  TEST_ASSERT_EQUAL_INT('a', plc4c_spi_utf8_first_code_point("ab"));
+  TEST_ASSERT_EQUAL_INT(0x20AC, plc4c_spi_utf8_first_code_point("\xE2\x82\xAC"));
+#if WCHAR_MAX > 0xFFFF
+  TEST_ASSERT_EQUAL_INT(0x1F600, plc4c_spi_utf8_first_code_point("\xF0\x9F\x98\x80"));
+#else
+  TEST_ASSERT_EQUAL_INT(0xFFFD, plc4c_spi_utf8_first_code_point("\xF0\x9F\x98\x80"));
+#endif
+  TEST_ASSERT_EQUAL_INT(0xFFFD, plc4c_spi_utf8_first_code_point("\xE2\x82"));
+  TEST_ASSERT_EQUAL_INT(0xFFFD, plc4c_spi_utf8_first_code_point("\x80"));
+}
+
+void test_plc4c_spi_read_get_pos_in_bits(void) {
+  uint8_t data[] = {0xA5, 0x5A};
+  plc4c_spi_read_buffer* read_buffer;
+  plc4c_spi_read_buffer_create(data, 2, &read_buffer);
+  bool bit;
+  uint8_t value;
+
+  TEST_ASSERT_EQUAL_UINT32(0, plc4c_spi_read_get_pos_in_bits(read_buffer));
+  // A read smaller than a byte moves the position in bits, not the one in bytes: an
+  // array element made of bit fields advances only the former.
+  plc4c_spi_read_bit(read_buffer, &bit);
+  TEST_ASSERT_EQUAL_UINT32(0, plc4c_spi_read_get_pos(read_buffer));
+  TEST_ASSERT_EQUAL_UINT32(1, plc4c_spi_read_get_pos_in_bits(read_buffer));
+  plc4c_spi_read_unsigned_byte(read_buffer, 7, &value);
+  TEST_ASSERT_EQUAL_UINT32(8, plc4c_spi_read_get_pos_in_bits(read_buffer));
+  plc4c_spi_read_unsigned_byte(read_buffer, 3, &value);
+  TEST_ASSERT_EQUAL_UINT32(1, plc4c_spi_read_get_pos(read_buffer));
+  TEST_ASSERT_EQUAL_UINT32(11, plc4c_spi_read_get_pos_in_bits(read_buffer));
+
+  plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
+// Reads that end exactly at the end of the buffer read nothing after it. The data is a heap
+// block of the buffer's size, so a read past it shows with -fsanitize=address.
+void test_plc4c_spi_read_to_the_end_of_the_buffer(void) {
+  uint8_t* data = malloc(2);
+  data[0] = 0xA5;
+  data[1] = 0x5A;
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(data, 2, &read_buffer));
+
+  // 6 bits, then the 10 bits that end with the buffer (2 from the first byte, 8 from the second).
+  uint8_t head = 0;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_unsigned_byte(read_buffer, 6, &head));
+  TEST_ASSERT_EQUAL_UINT8(0x29, head);
+  uint16_t tail = 0;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_unsigned_short(read_buffer, 10, &tail));
+  TEST_ASSERT_EQUAL_UINT16(0x15A, tail);
+  TEST_ASSERT_EQUAL_UINT32(16, plc4c_spi_read_get_pos_in_bits(read_buffer));
+
+  // Nothing is left: not a bit, not a byte to peek at.
+  bool bit = false;
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_read_bit(read_buffer, &bit));
+  uint8_t peeked = 0;
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_read_peek_byte(read_buffer, 0, &peeked));
+
+  // 4 bits, then 12 bits that span the rest of the first and all of the second byte.
+  read_buffer->curPosByte = 0;
+  read_buffer->curPosBit = 4;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_unsigned_short(read_buffer, 12, &tail));
+  TEST_ASSERT_EQUAL_UINT16(0x55A, tail);
+  TEST_ASSERT_EQUAL_UINT32(16, plc4c_spi_read_get_pos_in_bits(read_buffer));
+
+  // The last bit of the buffer, then none.
+  read_buffer->curPosByte = 1;
+  read_buffer->curPosBit = 7;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_bit(read_buffer, &bit));
+  TEST_ASSERT_FALSE(bit);
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_read_bit(read_buffer, &bit));
+
+  plc4c_spi_read_buffer_destroy(read_buffer);
+  free(data);
+}
+
 void test_plc4c_spi_read_buffer(void) {
   printf("Test being run in %s\n\n", (plc4c_is_bigendian() ? "Big Endian" : "Little Endian"));
 
   test_plc4c_spi_read_buffer_create();
   test_plc4c_spi_read_get_total_bytes();
+  test_plc4c_spi_read_get_pos_in_bits();
   test_plc4c_spi_read_has_more();
   test_plc4c_spi_read_get_bytes();
   test_plc4c_spi_read_peek_byte();
@@ -751,6 +886,8 @@ void test_plc4c_spi_read_buffer(void) {
 
   test_plc4c_spi_read_float();
   test_plc4c_spi_read_double();
+  test_plc4c_spi_read_to_the_end_of_the_buffer();
+  test_plc4c_spi_read_string_encodings();
 
   // TODO: Commented out ... needs fixing on Windows
   //test_plc4c_spi_read_string();

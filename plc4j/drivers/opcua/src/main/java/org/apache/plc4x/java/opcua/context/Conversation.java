@@ -23,6 +23,7 @@ import static org.apache.plc4x.java.opcua.readwrite.ChunkType.FINAL;
 
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
+import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
@@ -33,7 +34,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
-import org.apache.commons.lang3.RandomUtils;
 import org.apache.plc4x.java.api.exceptions.PlcProtocolException;
 import org.apache.plc4x.java.opcua.config.Limits;
 import org.apache.plc4x.java.opcua.config.OpcuaConfiguration;
@@ -118,6 +118,13 @@ public class Conversation implements SecureChannelState {
     /** Empty PascalString — handy for request-header placeholders. */
     public static final PascalString NULL_STRING = new PascalString("");
 
+    /**
+     * Where channel and session nonces come from. They feed the key derivation and the session
+     * signature, so they must be unpredictable; a SecureRandom of our own keeps that independent
+     * of which commons-lang3 version an application ends up with (up to 3.14, RandomUtils drew
+     * from a non-cryptographic Random, which is predictable).
+     */
+    private static final SecureRandom NONCE_SOURCE = new SecureRandom();
 
     private final Logger logger = LoggerFactory.getLogger(Conversation.class);
     private final AtomicReference<SecurityHeader> securityHeader = new AtomicReference<>(new SecurityHeader(1L, 1L));
@@ -134,7 +141,17 @@ public class Conversation implements SecureChannelState {
     private final OpcuaDriverContext driverContext;
     private final OpcuaConfiguration configuration;
 
+    /**
+     * The chunk sizes negotiated in Hello/Acknowledge and the client's own limits on what it
+     * receives: the MaxMessageSize and MaxChunkCount of a response.
+     */
     private OpcuaProtocolLimits limits;
+    /** What the server accepts in a request, narrowed by its Acknowledge; 0 means no limit. */
+    private long maxRequestMessageSize;
+    private long maxRequestChunkCount;
+
+    /** The frame decoded last, so the listeners it is offered to in turn share one decoding. */
+    private final AtomicReference<DecodedFrame> lastDecoded = new AtomicReference<>();
 
     private X509Certificate localCertificate = null;
     private int localCertificateChainSize = 0;
@@ -172,8 +189,8 @@ public class Conversation implements SecureChannelState {
         CertificateKeyPair senderKeyPair = driverContext.getCertificateKeyPair();
 
         if (this.securityPolicy != SecurityPolicy.NONE) {
-            // The remote certificate gets populated during the 'discover' phase
-            // when encryption is enabled.
+            // The remote certificate is the one of server-certificate-file: the channel is
+            // opened to a certificate known in advance, with or without discovery.
             this.messageSecurity = configuration.getMessageSecurity();
             this.remoteCertificate = configuration.getServerCertificate();
             this.encryptionHandler = new EncryptionHandler(this, senderKeyPair.getPrivateKey());
@@ -193,6 +210,8 @@ public class Conversation implements SecureChannelState {
             (long) encodingLimits.getMaxMessageSize(),
             (long) encodingLimits.getMaxChunkCount()
         );
+        maxRequestMessageSize = limits.getMaxMessageSize();
+        maxRequestChunkCount = limits.getMaxChunkCount();
     }
 
     public CompletableFuture<OpcuaAcknowledgeResponse> requestHello() {
@@ -222,21 +241,53 @@ public class Conversation implements SecureChannelState {
                 }
                 OpcuaAcknowledgeResponse opcuaAcknowledgeResponse = (OpcuaAcknowledgeResponse) apu.getMessage();
                 OpcuaProtocolLimits ackLimits = opcuaAcknowledgeResponse.getLimits();
-                // Merge encoding limits to match common minimum:
-                //  - our receive buffer must not exceed the server's send buffer
-                //  - our send buffer must not exceed the server's receive buffer
-                //  - chunks + message sizes negotiate down to the smaller of the two
-                this.limits = new OpcuaProtocolLimits(
-                    Math.min(this.limits.getReceiveBufferSize(), ackLimits.getSendBufferSize()),
-                    Math.min(this.limits.getSendBufferSize(), ackLimits.getReceiveBufferSize()),
-                    Math.min(this.limits.getMaxMessageSize(), ackLimits.getMaxMessageSize()),
-                    Math.min(this.limits.getMaxChunkCount(), ackLimits.getMaxChunkCount())
-                );
+                this.maxRequestMessageSize = stricterLimit(this.limits.getMaxMessageSize(), ackLimits.getMaxMessageSize());
+                this.maxRequestChunkCount = stricterLimit(this.limits.getMaxChunkCount(), ackLimits.getMaxChunkCount());
+                this.limits = negotiateLimits(this.limits, ackLimits);
                 future.complete(opcuaAcknowledgeResponse);
             });
 
         wire.sendToWire(new OpcuaAPU(request));
         return future;
+    }
+
+    /**
+     * Merges the limits the server acknowledged into the client's own:
+     * <ul>
+     *   <li>our receive buffer does not exceed the server's send buffer,</li>
+     *   <li>our send buffer does not exceed the server's receive buffer,</li>
+     *   <li>message size and chunk count stay the client's own.</li>
+     * </ul>
+     * The MaxMessageSize and MaxChunkCount of the Acknowledge say what the server accepts in a
+     * request (OPC UA Part 6, Hello and Acknowledge); what the client accepts in a response is
+     * what it announced in its Hello. They bound the memory a response may take up, and the
+     * server is the very party they protect against, so the Acknowledge, which arrives before
+     * anything is authenticated, does not touch them. What the server accepts narrows what the
+     * client sends instead ({@link #getMaxRequestMessageSize()}). A send buffer the server sets to
+     * 0 stays 0: there is no way to send into it, and {@link BaseEncryptionHandler} refuses to
+     * encode a request for it.
+     */
+    static OpcuaProtocolLimits negotiateLimits(OpcuaProtocolLimits own, OpcuaProtocolLimits acknowledged) {
+        return new OpcuaProtocolLimits(
+            stricterLimit(own.getReceiveBufferSize(), acknowledged.getSendBufferSize()),
+            Math.min(own.getSendBufferSize(), acknowledged.getReceiveBufferSize()),
+            own.getMaxMessageSize(),
+            own.getMaxChunkCount()
+        );
+    }
+
+    /**
+     * The stricter of two limits of which 0 means "no limit": a value of 0 from the server means it
+     * sets no limit of its own and never lifts one of ours.
+     */
+    private static long stricterLimit(long own, long peer) {
+        if (own == 0) {
+            return peer;
+        }
+        if (peer == 0) {
+            return own;
+        }
+        return Math.min(own, peer);
     }
 
     public CompletableFuture<OpcuaOpenResponse> requestChannelOpen(Function<CallContext, OpcuaOpenRequest> request) {
@@ -305,7 +356,7 @@ public class Conversation implements SecureChannelState {
                 }
                 MessagePDU decoded;
                 try {
-                    decoded = encryptionHandler.decodeMessage(replyType.cast(msg));
+                    decoded = decodeOnce(replyType.cast(msg));
                 } catch (Exception e) {
                     // Decryption failure isn't a "skip this packet" — surface it.
                     future.completeExceptionally(e);
@@ -319,7 +370,7 @@ public class Conversation implements SecureChannelState {
             },
             apu -> {
                 try {
-                    R reply = replyType.cast(encryptionHandler.decodeMessage(replyType.cast(apu.getMessage())));
+                    R reply = replyType.cast(decodeOnce(replyType.cast(apu.getMessage())));
                     if (!sequenceValidator.test(sequenceHeaderExtractor.apply(reply), future)) {
                         unsubscribeQuietly(subRef);
                         return;
@@ -353,6 +404,35 @@ public class Conversation implements SecureChannelState {
         return future;
     }
 
+    /**
+     * Decrypts and verifies a received frame once, however many listeners look at it. Every
+     * request in flight has a listener, each needs the decoded frame to see whether it is its
+     * answer, and the connection offers every frame to all of them in turn: decoding per listener
+     * cost one decryption per request in flight for every frame. A frame that fails to decode
+     * fails the same way for each listener, as it did when each decoded it itself.
+     */
+    private MessagePDU decodeOnce(MessagePDU received) {
+        synchronized (lastDecoded) {
+            DecodedFrame frame = lastDecoded.get();
+            if (frame == null || frame.received() != received) {
+                try {
+                    frame = new DecodedFrame(received, encryptionHandler.decodeMessage(received), null);
+                } catch (RuntimeException e) {
+                    frame = new DecodedFrame(received, null, e);
+                }
+                lastDecoded.set(frame);
+            }
+            if (frame.error() != null) {
+                throw frame.error();
+            }
+            return frame.decoded();
+        }
+    }
+
+    /** A received frame and what decoding it gave: the decoded frame or the error. */
+    private record DecodedFrame(MessagePDU received, MessagePDU decoded, RuntimeException error) {
+    }
+
     private static void unsubscribeQuietly(AtomicReference<OpcuaWire.Subscription> ref) {
         OpcuaWire.Subscription sub = ref.get();
         if (sub != null) {
@@ -367,7 +447,23 @@ public class Conversation implements SecureChannelState {
      * current security context, and reassembles multi-chunk replies.
      */
     public <T extends ExtensionObjectDefinition, R extends ExtensionObjectDefinition> CompletableFuture<R> submit(T object, Class<R> replyType) {
-        return submit(object).thenApply(response -> {
+        return submit(object, replyType, 0L);
+    }
+
+    /**
+     * Sends a request the server may hold before it answers, as it holds a publish request until
+     * it has notifications or a keep-alive is due. The client waits for the answer as long as the
+     * server may hold the request, plus request-timeout-ms for the way there and back.
+     *
+     * @param heldMillis how long the server may hold the request, in milliseconds: its timeout hint
+     */
+    public <T extends ExtensionObjectDefinition, R extends ExtensionObjectDefinition> CompletableFuture<R> submit(T object, Class<R> replyType, long heldMillis) {
+        long timeoutMillis = configuration.getRequestTimeout() + Math.max(heldMillis, 0L);
+        if (timeoutMillis < 0) {
+            // A request timeout near Long.MAX_VALUE: wait as long as it says.
+            timeoutMillis = Long.MAX_VALUE;
+        }
+        return submit(object, timeoutMillis).thenApply(response -> {
             if (replyType.isInstance(response)) {
                 return replyType.cast(response);
             }
@@ -375,7 +471,7 @@ public class Conversation implements SecureChannelState {
         });
     }
 
-    private CompletableFuture<Object> submit(ExtensionObjectDefinition requestDefinition) {
+    private CompletableFuture<Object> submit(ExtensionObjectDefinition requestDefinition, long timeoutMillis) {
         Integer requestId = tm.getTransactionIdentifier();
 
         ExpandedNodeId expandedNodeId = new ExpandedNodeId(
@@ -385,13 +481,22 @@ public class Conversation implements SecureChannelState {
             null,
             null
         );
+        RootExtensionObject body = new RootExtensionObject(expandedNodeId, requestDefinition);
+        SecurityHeader securityHeaderValue = securityHeader.get();
+        try {
+            // Checked before the request takes a sequence number: one it took and never sent would
+            // leave a gap in the sequence the server checks.
+            encryptionHandler.checkRequestLimits(new OpcuaMessageRequest(FINAL, securityHeaderValue,
+                new ExtensiblePayload(new SequenceHeader(0, requestId), body)));
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
         ExtensiblePayload payload = new ExtensiblePayload(
             new SequenceHeader(tm.getSequenceSupplier().get(), requestId),
-            new RootExtensionObject(expandedNodeId, requestDefinition)
+            body
         );
 
         MemoryChunkStorage chunkStorage = new MemoryChunkStorage();
-        SecurityHeader securityHeaderValue = securityHeader.get();
         OpcuaMessageRequest request = new OpcuaMessageRequest(FINAL, securityHeaderValue, payload);
 
         logger.debug("Submitting Transaction to TransactionManager {}, security channel {}, token {}", requestId,
@@ -411,7 +516,7 @@ public class Conversation implements SecureChannelState {
                     return false;
                 }
                 try {
-                    MessagePDU decoded = encryptionHandler.decodeMessage((OpcuaMessageResponse) msg);
+                    MessagePDU decoded = decodeOnce((OpcuaMessageResponse) msg);
                     if (!(decoded instanceof OpcuaMessageResponse)) {
                         return false;
                     }
@@ -423,7 +528,7 @@ public class Conversation implements SecureChannelState {
             },
             apu -> {
                 try {
-                    OpcuaMessageResponse response = (OpcuaMessageResponse) encryptionHandler.decodeMessage((OpcuaMessageResponse) apu.getMessage());
+                    OpcuaMessageResponse response = (OpcuaMessageResponse) decodeOnce((OpcuaMessageResponse) apu.getMessage());
                     if (!sequenceValidator.test(response.getMessage().getSequenceHeader(), future)) {
                         unsubscribeQuietly(subRef);
                         return;
@@ -472,7 +577,7 @@ public class Conversation implements SecureChannelState {
         );
         subRef.set(sub);
 
-        future.orTimeout(configuration.getRequestTimeout(), java.util.concurrent.TimeUnit.MILLISECONDS)
+        future.orTimeout(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
             .exceptionally(error -> {
                 if (error instanceof TimeoutException) {
                     unsubscribeQuietly(subRef);
@@ -510,7 +615,9 @@ public class Conversation implements SecureChannelState {
         // Enforce the negotiated receive limits while accumulating chunks. Without this a malicious
         // or faulty server could stream an unbounded number of CONTINUE chunks (never sending a
         // FINAL), growing the in-memory buffer without bound until the client runs out of memory.
-        // A limit of 0 means "no limit" per the OPC UA spec, so only enforce positive limits.
+        // A limit of 0 means "no limit" per the OPC UA spec, so only enforce positive limits. It is
+        // only 0 here when the operator switched it off: these are the client's own receive limits,
+        // which the Acknowledge does not change (negotiateLimits).
         if (limits != null) {
             long maxChunkCount = limits.getMaxChunkCount();
             if (maxChunkCount > 0 && storage.count() > maxChunkCount) {
@@ -538,7 +645,9 @@ public class Conversation implements SecureChannelState {
     }
 
     byte[] createNonce(int nonceLength) {
-        return RandomUtils.nextBytes(nonceLength);
+        byte[] nonce = new byte[nonceLength];
+        NONCE_SOURCE.nextBytes(nonce);
+        return nonce;
     }
 
     @Override
@@ -574,6 +683,16 @@ public class Conversation implements SecureChannelState {
     @Override
     public OpcuaProtocolLimits getLimits() {
         return limits;
+    }
+
+    @Override
+    public long getMaxRequestMessageSize() {
+        return maxRequestMessageSize;
+    }
+
+    @Override
+    public long getMaxRequestChunkCount() {
+        return maxRequestChunkCount;
     }
 
     @Override

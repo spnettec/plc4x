@@ -10125,4 +10125,61 @@
     </xml>
   </testcase>
 
+  <!--
+    Rejected testcases: input every parser must refuse with an error (see the
+    parser-serializer-testsuite.xsd). Each one is a ReadProperty ComplexACK of
+    device 1 whose property value is malformed.
+  -->
+  <rejected-testcase>
+    <name>virtual MAC address table entry that reads nothing</name>
+    <description>
+      The value of vmac-table (context tag 1, 0xad) is a list of entries that ends at the closing
+      tag 3. An entry has only optional fields; the context tag 2 in its place is neither of them,
+      so the entry reads nothing and the list would never reach its closing tag.
+    </description>
+    <raw>810a0015010030010c0c020000011a01ad3e29003f</raw>
+    <root-type>BVLC</root-type>
+  </rejected-testcase>
+
+  <rejected-testcase>
+    <name>property identifier enumerated value of 34 bytes</name>
+    <description>
+      The property-list (0x173) holds a property identifier, then an application tagged enumerated
+      value (0x95) whose extended length (0x22) says 34 bytes, followed by the two bytes 0x270f.
+      An enumerated value is an unsigned 32 bit number, at most 4 bytes.
+    </description>
+    <raw>810a0019010030010c0c020000011a01733e91009522270f3f</raw>
+    <root-type>BVLC</root-type>
+  </rejected-testcase>
+
+  <rejected-testcase>
+    <name>property identifier enumerated value of 5 bytes</name>
+    <description>
+      As before, with an enumerated value whose extended length (0x05) says 5 bytes, and 5 bytes
+      present (0x000000270f). An enumerated value is an unsigned 32 bit number, at most 4 bytes.
+    </description>
+    <raw>810a001c010030010c0c020000011a01733e91009505000000270f3f</raw>
+    <root-type>BVLC</root-type>
+  </rejected-testcase>
+
+  <rejected-testcase>
+    <name>character string of length 0</name>
+    <description>
+      The value of object-name (0x4d) is an application tagged character string (0x70) of length 0.
+      A character string carries at least its encoding byte.
+    </description>
+    <raw>810a0013010030010c0c02000001194d3e703f</raw>
+    <root-type>BVLC</root-type>
+  </rejected-testcase>
+
+  <rejected-testcase>
+    <name>bit string with more unused bits than bits</name>
+    <description>
+      The value of status-flags (0x6f) is an application tagged bit string (0x81) of length 1, so it
+      holds only its unused bits byte and no bits, but that byte says 1 unused bit.
+    </description>
+    <raw>810a0014010030010c0c02000001196f3e81013f</raw>
+    <root-type>BVLC</root-type>
+  </rejected-testcase>
+
 </test:testsuite>

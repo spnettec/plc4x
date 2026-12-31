@@ -91,6 +91,7 @@ func NewInformationObjectWithoutTime_DIRECTORY(address uint32, nof NameOfFile, l
 		Cp56Time2a:                           cp56Time2a,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -360,6 +361,13 @@ func (m *_InformationObjectWithoutTime_DIRECTORY) parse(ctx context.Context, rea
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_DIRECTORY"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_DIRECTORY")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_DIRECTORY")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

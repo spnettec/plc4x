@@ -82,6 +82,8 @@ func NewCipConnectionManagerResponseFailure(status uint8, extStatus []uint16, co
 		RemainingPathSize:                    remainingPathSize,
 	}
 	_result.CipConnectionManagerResponseContract.(*_CipConnectionManagerResponse)._SubType = _result
+	_result.CipConnectionManagerResponseContract.(*_CipConnectionManagerResponse).CipServiceResponseContract.(*_CipServiceResponse)._SubType = _result
+	_result.CipConnectionManagerResponseContract.(*_CipConnectionManagerResponse).CipServiceResponseContract.(*_CipServiceResponse).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 
@@ -290,6 +292,13 @@ func (m *_CipConnectionManagerResponseFailure) parse(ctx context.Context, readBu
 	if pullErr := readBuffer.PullContext("CipConnectionManagerResponseFailure"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CipConnectionManagerResponseFailure")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CipConnectionManagerResponseFailure")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

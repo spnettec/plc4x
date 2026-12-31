@@ -86,8 +86,15 @@ if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).param
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) ((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_read_var_response_num_items;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_read_var_response_num_items);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_var_payload_data_item* _value = NULL;
       _res = plc4c_s7_read_write_s7_var_payload_data_item_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -109,8 +116,15 @@ if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).param
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) plc4c_spi_evaluation_helper_count(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_write_var_request_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (plc4c_spi_evaluation_helper_count(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_write_var_request_items));
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_var_payload_data_item* _value = NULL;
       _res = plc4c_s7_read_write_s7_var_payload_data_item_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -132,8 +146,15 @@ if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).param
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) ((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_write_var_response_num_items;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_write_var_response_num_items);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_var_payload_status_item* _value = NULL;
       _res = plc4c_s7_read_write_s7_var_payload_status_item_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -147,6 +168,12 @@ if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).param
 if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).parameterType == 0x00 ) && ( messageType == 0x07 ) ) { /* S7PayloadUserData */
     (*_message)->_type = plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_user_data;
 
+  // Validation Field ("user data with a payload needs at least one parameter item")
+  if(!((plc4c_spi_evaluation_helper_count(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_user_data_items)) > (0))) {
+    return PARSE_ERROR;
+  }
+
+
   // Array field (items)
   plc4c_list* items = NULL;
   plc4c_utils_list_create(&items);
@@ -155,8 +182,15 @@ if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).param
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) plc4c_spi_evaluation_helper_count(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_user_data_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (plc4c_spi_evaluation_helper_count(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_user_data_items));
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_payload_user_data_item* _value = NULL;
       _res = plc4c_s7_read_write_s7_payload_user_data_item_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, ((plc4c_s7_read_write_s7_parameter_user_data_item*) (plc4c_utils_list_get_value(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_user_data_items, 0)))->s7_parameter_user_data_item_cpu_functions_cpu_function_group, ((plc4c_s7_read_write_s7_parameter_user_data_item*) (plc4c_utils_list_get_value(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_user_data_items, 0)))->s7_parameter_user_data_item_cpu_functions_cpu_function_type, ((plc4c_s7_read_write_s7_parameter_user_data_item*) (plc4c_utils_list_get_value(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_user_data_items, 0)))->s7_parameter_user_data_item_cpu_functions_cpu_subfunction, (void*) &_value);
       if(_res != OK) {
@@ -179,9 +213,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_serialize(plc4x_spi_context ctx
     case plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_read_var_response: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_read_var_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_read_var_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_var_payload_data_item* _value = (plc4c_s7_read_write_s7_var_payload_data_item*) plc4c_utils_list_get_value(_message->s7_payload_read_var_response_items, curItem);
       _res = plc4c_s7_read_write_s7_var_payload_data_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -195,9 +230,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_serialize(plc4x_spi_context ctx
     case plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_write_var_request: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_request_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_request_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_var_payload_data_item* _value = (plc4c_s7_read_write_s7_var_payload_data_item*) plc4c_utils_list_get_value(_message->s7_payload_write_var_request_items, curItem);
       _res = plc4c_s7_read_write_s7_var_payload_data_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -211,9 +247,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_serialize(plc4x_spi_context ctx
     case plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_write_var_response: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_var_payload_status_item* _value = (plc4c_s7_read_write_s7_var_payload_status_item*) plc4c_utils_list_get_value(_message->s7_payload_write_var_response_items, curItem);
       _res = plc4c_s7_read_write_s7_var_payload_status_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -227,9 +264,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_serialize(plc4x_spi_context ctx
     case plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_user_data: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_s7_payload_user_data_item* _value = (plc4c_s7_read_write_s7_payload_user_data_item*) plc4c_utils_list_get_value(_message->s7_payload_user_data_items, curItem);
       _res = plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -258,8 +296,8 @@ uint16_t plc4c_s7_read_write_s7_payload_length_in_bits(plc4x_spi_context ctx, pl
 
   // Array field
   if(_message->s7_payload_read_var_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_read_var_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_read_var_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_read_var_response_items, curItem);
       lengthInBits += plc4c_s7_read_write_s7_var_payload_data_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_s7_var_payload_data_item*) curElement);
     }
@@ -271,8 +309,8 @@ uint16_t plc4c_s7_read_write_s7_payload_length_in_bits(plc4x_spi_context ctx, pl
 
   // Array field
   if(_message->s7_payload_write_var_request_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_request_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_request_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_write_var_request_items, curItem);
       lengthInBits += plc4c_s7_read_write_s7_var_payload_data_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_s7_var_payload_data_item*) curElement);
     }
@@ -284,8 +322,8 @@ uint16_t plc4c_s7_read_write_s7_payload_length_in_bits(plc4x_spi_context ctx, pl
 
   // Array field
   if(_message->s7_payload_write_var_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_write_var_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_write_var_response_items, curItem);
       lengthInBits += plc4c_s7_read_write_s7_var_payload_status_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_s7_var_payload_status_item*) curElement);
     }
@@ -295,10 +333,11 @@ uint16_t plc4c_s7_read_write_s7_payload_length_in_bits(plc4x_spi_context ctx, pl
     }
     case plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_user_data: {
 
+
   // Array field
   if(_message->s7_payload_user_data_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_user_data_items, curItem);
       lengthInBits += plc4c_s7_read_write_s7_payload_user_data_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_s7_payload_user_data_item*) curElement);
     }

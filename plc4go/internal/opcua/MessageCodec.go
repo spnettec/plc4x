@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/binary"
 	"sync"
+	"sync/atomic"
 
 	"github.com/rs/zerolog"
 
@@ -40,6 +41,11 @@ type MessageCodec struct {
 	_default.DefaultCodec
 
 	stateChange sync.Mutex
+	// sendLock keeps the chunks of a message together and their sequence numbers in order.
+	sendLock sync.Mutex `ignore:"true"`
+	// security is the secure conversation of the channel, which the secure channel sets before it
+	// sends Hello; until then, frames pass as they are.
+	security atomic.Pointer[channelSecurity] `ignore:"true"`
 
 	passLogToModel bool `ignore:"true"`
 	log            zerolog.Logger
@@ -60,12 +66,33 @@ func NewMessageCodec(transportInstance transports.TransportInstance, _options ..
 	return codec
 }
 
+// setSecurity takes up the secure conversation of the channel for what is sent and received from now on.
+func (m *MessageCodec) setSecurity(security *channelSecurity) {
+	m.security.Store(security)
+}
+
 func (m *MessageCodec) GetCodec() spi.MessageCodec {
 	return m
 }
 
+func (m *MessageCodec) isFatalTransportError(err error) bool {
+	if err == nil || transports.ErrorIs(err, context.DeadlineExceeded) || transports.ErrorIs(err, context.Canceled) {
+		return false
+	}
+	if transport := m.GetTransportInstance(); transport != nil {
+		return transport.ClassifyError(err) == transports.TransportErrorFatal
+	}
+	return false
+}
+
+func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
+	if err == nil {
+		return nil
+	}
+	return transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, msg))
+}
+
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
-	m.log.Trace().Str("interactionInfo", interactionInfo).Interface("message", message).Msg("Sending message")
 	// Cast the message to the correct type of struct
 	opcuaApu, ok := message.(readWriteModel.OpcuaAPU)
 	if !ok {
@@ -75,17 +102,35 @@ func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message
 			return errors.Errorf("Invalid message type %T", message)
 		}
 	}
+	// The type only: the body can carry the password of a UserName token, which goes as it is
+	// when the user token policy has security policy None (allow-insecure-credentials).
+	m.log.Trace().Str("interactionInfo", interactionInfo).Type("messageType", opcuaApu.GetMessage()).Msg("Sending message")
 
 	// Serialize the request
 	wbbb := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
 	if err := opcuaApu.SerializeWithWriteBuffer(ctx, wbbb); err != nil {
 		return errors.Wrap(err, "error serializing request")
 	}
-	theBytes := wbbb.GetBytes()
 
+	m.sendLock.Lock()
+	defer m.sendLock.Unlock()
+	chunks := [][]byte{wbbb.GetBytes()}
+	if security := m.security.Load(); security != nil {
+		var err error
+		if chunks, err = security.encode(wbbb.GetBytes()); err != nil {
+			return errors.Wrap(err, "error securing request")
+		}
+	}
 	// Send it to the PLC
-	if err := m.GetTransportInstance().Write(ctx, theBytes); err != nil {
-		return errors.Wrap(err, "error sending request")
+	for _, chunk := range chunks {
+		if err := m.GetTransportInstance().Write(ctx, chunk); err != nil {
+			// The sequence numbers of the chunks are given out: the channel cannot go on after a
+			// message that went out in part, or not at all.
+			if security := m.security.Load(); security != nil {
+				security.breakOff()
+			}
+			return errors.Wrap(err, "error sending request")
+		}
 	}
 	m.log.Trace().Msg("bytes written to transport instance")
 	return nil
@@ -108,31 +153,63 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		m.log.Trace().Uint32("numBytesAvailable", numBytesAvailable).Msg("check available bytes < 8")
 		return numBytesAvailable < 8
 	}); err != nil {
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error filling buffer")
+		}
 		m.log.Debug().Err(err).Msg("error filling buffer")
 	}
 
 	data, err := ti.PeekReadableBytes(ctx, 8)
 	if err != nil {
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error peeking")
+		}
 		m.log.Debug().Err(err).Msg("error peeking")
 		return nil, nil
 	}
 	numberOfBytesToRead := binary.LittleEndian.Uint32(data[4:8])
+	if numberOfBytesToRead < 8 {
+		return nil, transports.NewTransportError(transports.TransportErrorFatal, errors.Errorf("received message length %d is shorter than its header", numberOfBytesToRead))
+	}
 	// The driver advertises DEFAULT_RECEIVE_BUFFER_SIZE in its Hello message; a frame claiming
 	// to be larger is a protocol violation and must not be allocated or read (a malicious peer
 	// could otherwise force a ~4GiB allocation from a single 8-byte header).
 	if numberOfBytesToRead > DEFAULT_RECEIVE_BUFFER_SIZE {
-		return nil, errors.Errorf("received message length %d exceeds the advertised receive buffer size %d", numberOfBytesToRead, DEFAULT_RECEIVE_BUFFER_SIZE)
+		return nil, transports.NewTransportError(transports.TransportErrorFatal, errors.Errorf("received message length %d exceeds the advertised receive buffer size %d", numberOfBytesToRead, DEFAULT_RECEIVE_BUFFER_SIZE))
 	}
 	readBytes, err := ti.Read(ctx, numberOfBytesToRead)
 	if err != nil {
-		return nil, errors.Wrapf(err, "could not read %d bytes", readBytes)
+		return nil, errors.Wrapf(err, "could not read %d bytes", numberOfBytesToRead)
+	}
+	frame := readBytes
+	if security := m.security.Load(); security != nil {
+		if frame, err = security.decode(readBytes); err != nil {
+			// The channel cannot go on: the error ends the connection.
+			return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
+		}
+	}
+	if frame == nil {
+		m.log.Trace().Msg("chunk collected, waiting for the rest of the message")
+		return nil, nil
 	}
 	ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
-	rbbb := utils.NewReadBufferByteBased(readBytes, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+	rbbb := utils.NewReadBufferByteBased(frame, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 	opcuaAPU, err := readWriteModel.OpcuaAPUParseWithBuffer(ctxForModel, rbbb, true, true)
 	if err != nil {
 		return nil, errors.New("Could not parse pdu")
 	}
-	m.log.Debug().Interface("opcuaAPU", opcuaAPU).Msg("got message")
+	// The type only: the body carries channel and session nonces, authentication tokens, and
+	// decrypted service payloads.
+	m.log.Debug().Type("messageType", opcuaAPU.GetMessage()).Msg("got message")
+	if messageError, ok := opcuaAPU.GetMessage().(readWriteModel.OpcuaMessageError); ok {
+		// The server ends the connection with an Error message: what waits for an answer fails now,
+		// with the server's reason, and does not wait for its timeout.
+		var reason string
+		if messageError.GetReason() != nil && messageError.GetReason().GetStringValue() != nil {
+			reason = *messageError.GetReason().GetStringValue()
+		}
+		return nil, transports.NewTransportError(transports.TransportErrorFatal,
+			errors.Errorf("the server closed the channel with %s: %s", messageError.GetError(), reason))
+	}
 	return opcuaAPU, nil
 }

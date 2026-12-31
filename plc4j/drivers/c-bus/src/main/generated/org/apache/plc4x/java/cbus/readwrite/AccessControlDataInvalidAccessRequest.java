@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -65,8 +66,13 @@ public class AccessControlDataInvalidAccessRequest extends AccessControlData imp
     // Simple Field (enum): accessControlDirection
     AccessControlDirection accessControlDirection = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(AccessControlDirection::enumForValue, DataReaderFactory.readUnsignedShort(readBuffer, 8)), WithOption.WithName("accessControlDirection"));
 
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (3))) {
+      throw new ParseValidationException("an access request is shorter than its network, access point and direction");
+    }
+
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(((commandTypeContainer.getNumBytes()) - (3)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, (commandTypeContainer.getNumBytes()) - (3), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new AccessControlDataBuilderImpl(accessControlDirection, data);
@@ -78,6 +84,8 @@ public class AccessControlDataInvalidAccessRequest extends AccessControlData imp
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field (enum): accessControlDirection
     FieldWriterFactory.writeSimpleEnumField((AccessControlDirection) accessControlDirection, DataWriterFactory.writeEnum(AccessControlDirection::getValue, AccessControlDirection::name, DataWriterFactory.writeUnsignedShort(writeBuffer, 8)), WithOption.WithName("accessControlDirection"));
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: data
     FieldWriterFactory.writeByteArrayField(data, DataWriterFactory.writeByteArray(writeBuffer, (int) ((data != null) ? data.length : 0)), WithOption.WithName("data"));
@@ -97,6 +105,8 @@ public class AccessControlDataInvalidAccessRequest extends AccessControlData imp
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field: accessControlDirection
     lengthInBits += 8;
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: data
     lengthInBits += 8 * ((data != null) ? data.length : 0);

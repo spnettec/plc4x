@@ -95,7 +95,7 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 		apdu := readWriteModel.NewAPDUConfirmedRequest(
 			false,
 			false,
-			true,
+			m.driverContext.acceptsSegmentedResponses(),
 			m.driverContext.maxSegmentsAccepted,
 			m.driverContext.maxApduLengthAccepted,
 			invokeId,
@@ -130,7 +130,11 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 		if segmentedPayload != nil {
 			transaction.Submit("segmentedWriteOperation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
 				ctx, cancel := context.WithCancel(ctx)
-				context.AfterFunc(transactionContext, cancel)
+				stopAfter := context.AfterFunc(transactionContext, cancel)
+				finish := func() {
+					stopAfter()
+					cancel()
+				}
 
 				// Register the response expectation BEFORE driving the segments:
 				// the peer may answer right after acking the final segment. The
@@ -141,6 +145,7 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 						return m.acceptsResponse(message, invokeId)
 					}),
 					func(message spi.Message) error {
+						finish()
 						bvlc := message.(readWriteModel.BVLC)
 						responseApdu := bvlc.(interface{ GetNpdu() readWriteModel.NPDU }).GetNpdu().GetApdu()
 						writeResponse := m.toPlcWriteResponse(responseApdu, writeRequest)
@@ -148,6 +153,7 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 						return transaction.EndRequest()
 					},
 					func(err error) error {
+						finish()
 						utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "got timeout while waiting for segmented write response")))
 						return transaction.EndRequest()
 					},
@@ -164,28 +170,36 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 					// takes it), then cancel so the armed response expectation
 					// resolves without delivering a second, less specific error.
 					utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(sendErr, "error sending segmented write request")))
-					cancel()
+					finish()
 				}
 			})
 			return
 		}
 		transaction.Submit("writeOperation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
 			ctx, cancel := context.WithCancel(ctx)
-			context.AfterFunc(transactionContext, cancel)
+			stopAfter := context.AfterFunc(transactionContext, cancel)
+			finish := func() {
+				stopAfter()
+				cancel()
+			}
 
-			err := m.messageCodec.SendRequest(ctx, "write", wrapAPDU(apdu, true, m.routedDest), func(message spi.Message) bool {
+			// Each attempt is awaited for apdu-timeout-ms and retried up to apdu-retries times.
+			err := sendConfirmedWithRetries(ctx, m.messageCodec, "write", wrapAPDU(apdu, true, m.routedDest), m.driverContext, func(message spi.Message) bool {
 				return m.acceptsResponse(message, invokeId)
 			}, func(message spi.Message) error {
+				finish()
 				bvlc := message.(readWriteModel.BVLC)
 				responseApdu := bvlc.(interface{ GetNpdu() readWriteModel.NPDU }).GetNpdu().GetApdu()
 				writeResponse := m.toPlcWriteResponse(responseApdu, writeRequest)
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, writeResponse, nil))
 				return transaction.EndRequest()
 			}, func(err error) error {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "got timeout while waiting for write response")))
 				return transaction.EndRequest()
 			})
 			if err != nil {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "error sending message")))
 				if failErr := transaction.FailRequest(err); failErr != nil {
 					m.log.Debug().Err(failErr).Msg("Error failing request")
@@ -233,7 +247,7 @@ func (m *Writer) buildServiceRequest(writeRequest apiModel.PlcWriteRequest) (rea
 		var defs []readWriteModel.BACnetPropertyWriteDefinition
 		for _, prop := range tag.GetProperties() {
 			plcValue := writeRequest.GetValue(tagName)
-			appTag, err := plcValueToApplicationTag(plcValue.(apiValues.PlcValue), hintForProperty(uint32(tag.GetObjectId().getId()), prop.getId()))
+			appTag, err := plcValueToApplicationTag(plcValue.(apiValues.PlcValue), hintForProperty(uint32(tag.GetObjectId().getId()), prop.getId(), prop.ArrayIndex))
 			if err != nil {
 				return nil, errors.Wrapf(err, "tag %s property %s", tagName, prop.String())
 			}
@@ -264,7 +278,7 @@ func (m *Writer) buildSingleWriteProperty(tag BacNetPlcTag, plcValue apiValues.P
 		return nil, errors.New("nil PlcValue")
 	}
 	prop := tag.GetProperties()[0]
-	appTag, err := plcValueToApplicationTag(plcValue, hintForProperty(uint32(tag.GetObjectId().getId()), prop.getId()))
+	appTag, err := plcValueToApplicationTag(plcValue, hintForProperty(uint32(tag.GetObjectId().getId()), prop.getId(), prop.ArrayIndex))
 	if err != nil {
 		return nil, err
 	}

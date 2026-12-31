@@ -49,12 +49,20 @@ public class OpcuaConfiguration implements Configuration {
     @ConfigurationParameter("discovery")
     @BooleanDefaultValue(true)
     @Description("""
-        Controls the feature of the discovery endpoint of an OPC UA server which every server
-        will propagate over an '<address>/discovery' endpoint. The most common issue here is that most servers are not correctly
-        configured and propagate the wrong external IP or URL address. If that is the case you can disable the discovery by
-        configuring it with a `false` value.
-        
-        The discovery phase is always conducted using `NONE` security policy.""")
+        Whether the driver asks the server for its endpoints (GetEndpoints, sent to the endpoint of the
+        connection string) before it creates the session. Only used with a security policy other than `NONE`;
+        with `NONE` there is no discovery. The secure channel is opened to the certificate of
+        `server-certificate-file`, the endpoints are requested on that channel, and one of them has to have
+        the configured security policy and message security and name that certificate; the session is
+        then created on the same channel. Without `server-certificate-file` the connection fails: the
+        certificate would have to come from the server it is meant to authenticate.
+
+        With `false` the driver opens the secure channel and creates the session directly, and makes the
+        same checks on the endpoints of the CreateSession response, where an endpoint may also name no
+        certificate. A security policy other than `NONE`
+        needs `server-certificate-file` either way. A server that advertises a host name or port other than
+        the one connected to is matched with `endpoint-host` and `endpoint-port`, with or without
+        discovery.""")
     private boolean discovery;
 
     @ConfigurationParameter("username")
@@ -129,7 +137,10 @@ public class OpcuaConfiguration implements Configuration {
     @Description("""
         Allows a username and password to be sent over a channel that neither signs nor encrypts.
         Without this, a connection configured with credentials over an unprotected channel fails rather
-        than putting the password on the wire where anything on the path can read it. Setting it warns.""")
+        than putting the password on the wire where anything on the path can read it. On a channel with
+        security policy `NONE` it also allows a password to be encrypted to, or a user certificate token
+        to be signed over, a server certificate that is not trusted (`tls.trust-store`,
+        `server-certificate-file`): that certificate is unauthenticated there. Setting it warns.""")
     private boolean allowInsecureCredentials;
 
     @ConfigurationParameter("browse-max-references-per-node")
@@ -177,7 +188,8 @@ public class OpcuaConfiguration implements Configuration {
         pinning) instead.""")
     private boolean verifyServerCertificate;
 
-    // the discovered certificate when discovery is enabled
+    // the certificate of server-certificate-file, read on first use; after discovery the
+    // endpoint's certificate, which discovery checked to be that same one
     private X509Certificate serverCertificate;
 
     @ConfigurationParameter("channel-lifetime-ms")

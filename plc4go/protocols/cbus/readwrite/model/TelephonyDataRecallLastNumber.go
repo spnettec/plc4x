@@ -276,6 +276,13 @@ func (m *_TelephonyDataRecallLastNumber) parse(ctx context.Context, readBuffer u
 	if pullErr := readBuffer.PullContext("TelephonyDataRecallLastNumber"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for TelephonyDataRecallLastNumber")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("TelephonyDataRecallLastNumber")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -296,6 +303,11 @@ func (m *_TelephonyDataRecallLastNumber) parse(ctx context.Context, readBuffer u
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'isNumberOfLastIncomingCall' field"))
 	}
 	_ = isNumberOfLastIncomingCall
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (2))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a telephony event is shorter than its argument and the byte before its number"})
+	}
 
 	number, err := ReadSimpleField(ctx, "number", ReadString(readBuffer, uint32(int32((int32(commandTypeContainer.NumBytes())-int32(int32(2))))*int32(int32(8)))), codegen.WithEncoding("UTF8"))
 	if err != nil {

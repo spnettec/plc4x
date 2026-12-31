@@ -54,6 +54,7 @@ type MeasurementDataChannelMeasurementData interface {
 	// GetLsb returns Lsb (property field)
 	GetLsb() uint8
 	// GetRawValue returns RawValue (virtual field)
+	// The two value bytes, high byte first; multiplied, not shifted: plc4go shifts the 8 bit msb without widening it
 	GetRawValue() uint16
 	// GetValue returns Value (virtual field)
 	GetValue() float64
@@ -278,7 +279,7 @@ func (m *_MeasurementDataChannelMeasurementData) GetLsb() uint8 {
 func (m *_MeasurementDataChannelMeasurementData) GetRawValue() uint16 {
 	ctx := context.Background()
 	_ = ctx
-	return uint16(uint16(uint16(m.GetMsb())*uint16(uint16(256))) + uint16(m.GetLsb()))
+	return uint16(uint16((uint16(m.GetMsb()) * uint16(uint16(256)))) + uint16(m.GetLsb()))
 }
 
 func (m *_MeasurementDataChannelMeasurementData) GetValue() float64 {
@@ -347,6 +348,13 @@ func (m *_MeasurementDataChannelMeasurementData) parse(ctx context.Context, read
 	if pullErr := readBuffer.PullContext("MeasurementDataChannelMeasurementData"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for MeasurementDataChannelMeasurementData")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("MeasurementDataChannelMeasurementData")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -386,7 +394,7 @@ func (m *_MeasurementDataChannelMeasurementData) parse(ctx context.Context, read
 	}
 	m.Lsb = lsb
 
-	rawValue, err := ReadVirtualField[uint16](ctx, "rawValue", (*uint16)(nil), uint16(uint16(msb)*uint16(uint16(256)))+uint16(lsb))
+	rawValue, err := ReadVirtualField[uint16](ctx, "rawValue", (*uint16)(nil), uint16((uint16(msb)*uint16(uint16(256))))+uint16(lsb))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'rawValue' field"))
 	}

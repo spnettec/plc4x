@@ -59,6 +59,10 @@ type Connection struct {
 	tracer       tracer.Tracer
 
 	wg sync.WaitGroup // use to track spawned go routines
+	// requests guards closing: reads and writes start their goroutines on wg only while the
+	// connection is not closing, so that Close waits for the ones started.
+	requests sync.RWMutex `ignore:"true"`
+	closing  bool         `ignore:"true"`
 
 	log      zerolog.Logger       `ignore:"true"`
 	_options []options.WithOption `ignore:"true"` // Used to pass them downstream
@@ -91,6 +95,7 @@ func NewConnection(messageCodec *MessageCodec, configuration Configuration, driv
 		connection,
 		append(_options,
 			_default.WithPlcTagHandler(tagHandler),
+			_default.WithPlcValueHandler(NewValueHandler(_options...)),
 		)...,
 	)
 	return connection
@@ -118,16 +123,12 @@ func (c *Connection) GetMessageCodec() spi.MessageCodec {
 
 func (c *Connection) Connect(ctx context.Context) error {
 	c.log.Trace().Msg("Connecting")
+	c.requests.Lock()
+	c.closing = false
+	c.requests.Unlock()
 	c.log.Trace().Msg("connecting codec")
 	if err := c.messageCodec.Connect(ctx); err != nil {
 		return errors.Wrap(err, "Error connecting codec")
-	}
-
-	if c.driverContext.fireDiscoverEvent {
-		c.log.Trace().Msg("calling onDiscover")
-		c.channel.onDiscover(ctx, c.messageCodec)
-	} else {
-		c.log.Trace().Msg("we don't wait for session discover")
 	}
 
 	// For testing purposes we can skip the waiting for a complete connection
@@ -151,19 +152,37 @@ func (c *Connection) Connect(ctx context.Context) error {
 }
 
 func (c *Connection) Close() error {
-	ctx := context.TODO()
-	ctx, cancelFunc := utils.WithNamedTimeout(ctx, "connection close timeout", 5*time.Second)
+	ctx, cancelFunc := utils.WithNamedTimeout(context.Background(), "connection close timeout", c.disconnectTimeout)
 	defer cancelFunc()
+	c.requests.Lock()
+	c.closing = true
+	c.requests.Unlock()
 
-	c.channel.onDisconnect(ctx, c)
-	disconnectTimeout := time.NewTimer(c.disconnectTimeout)
-	select {
-	case <-c.disconnectEvent:
-		c.log.Info().Msg("disconnected")
-	case <-disconnectTimeout.C:
-		return errors.Errorf("timeout after %s", c.disconnectTimeout)
+	// Close the session and the channel on the server while the codec still runs, then close the
+	// codec and the transport. The server answers CloseSecureChannel by closing the connection, so
+	// nothing waits for that.
+	if c.messageCodec.IsRunning() {
+		c.channel.onDisconnect(ctx, c)
+	} else {
+		c.channel.stopKeepAlive()
 	}
-	return nil
+	err := c.DefaultConnection.Close()
+	c.channel.wg.Wait()
+	c.wg.Wait()
+	c.log.Info().Msg("disconnected")
+	return err
+}
+
+// startRequest runs a read or a write on c.wg, so that Close waits for it; it runs nothing and
+// returns false once the connection closes.
+func (c *Connection) startRequest(request func()) bool {
+	c.requests.RLock()
+	defer c.requests.RUnlock()
+	if c.closing {
+		return false
+	}
+	c.wg.Go(request)
+	return true
 }
 
 func (c *Connection) GetMetadata() apiModel.PlcConnectionMetadata {
@@ -218,19 +237,27 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 	c.log.Trace().Msg("setup connection")
 
 	c.log.Debug().Msg("Opcua Driver running in ACTIVE mode.")
-	if err := c.channel.onConnect(ctx, c); err != nil {
+	// onConnect returns once the session is activated (fireConnected) or the setup failed
+	// (fireConnectionError): there is nothing more to wait for. It used to be followed by a wait for
+	// connectEvent, which fireConnected only offers to a receiver that is already waiting - it never
+	// was, so every connect ran into the timeout.
+	connectCtx, cancel := context.WithTimeout(ctx, c.connectTimeout)
+	defer cancel()
+	if err := c.channel.onConnect(connectCtx, c); err != nil {
+		// Without awaitSetupComplete (driver tests) the connection is handed out before the setup
+		// ends, and a test peer need not answer every step: a slow setup must not take the codec away.
+		if connectCtx.Err() != nil && c.driverContext.awaitSetupComplete {
+			// The setup is still running: stop it, and the renewal it may have started.
+			c.channel.stopKeepAlive()
+			if disconnectErr := c.messageCodec.Disconnect(); disconnectErr != nil {
+				c.log.Debug().Err(disconnectErr).Msg("Error disconnecting message codec after the connect timed out")
+			}
+			return errors.Wrapf(err, "timeout after %s", c.connectTimeout)
+		}
 		return errors.Wrap(err, "Error during connection setup")
 	}
-
-	connectTimeout := time.NewTimer(c.connectTimeout)
-	select {
-	case <-c.connectEvent:
-		c.log.Info().Msg("connected")
-		c.SetConnected(true)
-		c.log.Trace().Msg("Connect fired")
-	case <-connectTimeout.C:
-		return errors.Errorf("timeout after %s", c.connectTimeout)
-	}
+	c.log.Info().Msg("connected")
+	c.SetConnected(true)
 
 	c.log.Trace().Msg("connection setup done")
 	return nil
@@ -238,10 +265,13 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 
 func (c *Connection) fireConnectionError(err error, ch chan<- error) {
 	c.log.Trace().Err(err).Msg("fire connection error")
-	if c.driverContext.awaitSetupComplete {
-		ch <- errors.Wrap(err, "Error during connection")
-	} else {
+	if !c.driverContext.awaitSetupComplete {
 		c.log.Error().Err(err).Msg("awaitSetupComplete set to false and we got a error during connect")
+	}
+	// The setup waits for this in both modes; only the first result is taken.
+	select {
+	case ch <- errors.Wrap(err, "Error during connection"):
+	default:
 	}
 	if err := c.messageCodec.Disconnect(); err != nil {
 		c.log.Debug().Err(err).Msg("Error disconnecting message codec on connection error")
@@ -255,10 +285,13 @@ func (c *Connection) fireConnectionError(err error, ch chan<- error) {
 
 func (c *Connection) fireConnected(ch chan<- struct{}) {
 	c.log.Trace().Msg("fire connected")
-	if c.driverContext.awaitSetupComplete {
-		ch <- struct{}{}
-	} else {
+	if !c.driverContext.awaitSetupComplete {
 		c.log.Info().Msg("Successfully connected")
+	}
+	// The setup waits for this in both modes; only the first result is taken.
+	select {
+	case ch <- struct{}{}:
+	default:
 	}
 	c.SetConnected(true)
 	select {

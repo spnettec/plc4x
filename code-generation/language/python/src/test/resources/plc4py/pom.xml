@@ -17,9 +17,9 @@
   specific language governing permissions and limitations
   under the License.
   -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
-  <modelVersion>4.0.0</modelVersion>
+<project xmlns="http://maven.apache.org/POM/4.1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.1.0 http://maven.apache.org/xsd/maven-4.1.0.xsd">
+  <modelVersion>4.1.0</modelVersion>
 
   <parent>
     <groupId>org.apache.plc4x</groupId>
@@ -96,6 +96,20 @@
               <protocolName>test</protocolName>
               <languageName>python</languageName>
               <outputFlavor>read-write</outputFlavor>
+              <outputDir>${project.basedir}/plc4py/protocols</outputDir>
+            </configuration>
+          </execution>
+          <!-- The connection options, from test.options -->
+          <execution>
+            <id>generate-driver-options</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>generate-driver</goal>
+            </goals>
+            <configuration>
+              <protocolName>test</protocolName>
+              <languageName>python</languageName>
+              <outputFlavor>configuration</outputFlavor>
               <outputDir>${project.basedir}/plc4py/protocols</outputDir>
             </configuration>
           </execution>
@@ -220,6 +234,23 @@
               <arguments>
                 <argument>install</argument>
                 <argument>.[dev]</argument>
+              </arguments>
+            </configuration>
+          </execution>
+
+          <execution>
+            <id>python-test</id>
+            <phase>test</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <executable>${python.venv.bin}${python.exe.bin}</executable>
+              <arguments>
+                <argument>-m</argument>
+                <argument>pytest</argument>
+                <argument>tests</argument>
+                <argument>-q</argument>
               </arguments>
             </configuration>
           </execution>

@@ -973,6 +973,8 @@ func Test_defaultCodec_HandleMessages(t *testing.T) {
 				log:                           testutils.ProduceTestingLogger(t),
 			}
 			assert.Equalf(t, tt.want, m.HandleMessages(tt.args.message), "HandleMessages(%v)", tt.args.message)
+			// HandleMessages hands errors to a goroutine that logs through t: wait for it before t ends.
+			m.wg.Wait()
 		})
 	}
 }
@@ -1282,6 +1284,7 @@ func Test_defaultCodec_ReceiveWork(t *testing.T) {
 			},
 			setup: func(t *testing.T, fields *fields) {
 				requirements := NewMockDefaultCodecRequirements(t)
+				requirements.EXPECT().Receive(mock.Anything).Return(nil, nil).Maybe()
 				fields.DefaultCodecRequirements = requirements
 				fields.ctx, fields.ctxCancel = context.WithTimeout(t.Context(), 2*time.Second)
 			},
@@ -1645,7 +1648,12 @@ func Test_defaultCodec_ReceiveWork(t *testing.T) {
 			if tt.manipulator != nil {
 				tt.manipulator(t, m)
 			}
-			t.Cleanup(m.wg.Wait)
+			// After a recovered panic ReceiveWork starts a new receive worker on activeWorker, which outlives this
+			// call. Wait for it before the codec's goroutines (it starts some) and before the mocks' cleanups.
+			t.Cleanup(func() {
+				m.activeWorker.Wait()
+				m.wg.Wait()
+			})
 			m.wg.Go(func() {
 				// Stop after 200ms
 				timer := time.NewTimer(200 * time.Millisecond)
@@ -1655,7 +1663,8 @@ func Test_defaultCodec_ReceiveWork(t *testing.T) {
 				}
 				m.running.Store(false)
 			})
-			m.ReceiveWork()
+			m.ReceiveWork(m.ctx)
+			m.activeWorker.Done() // the worker the manipulator counted
 		})
 	}
 }

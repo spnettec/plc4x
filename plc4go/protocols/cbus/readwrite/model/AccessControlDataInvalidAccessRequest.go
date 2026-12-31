@@ -248,6 +248,13 @@ func (m *_AccessControlDataInvalidAccessRequest) parse(ctx context.Context, read
 	if pullErr := readBuffer.PullContext("AccessControlDataInvalidAccessRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for AccessControlDataInvalidAccessRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("AccessControlDataInvalidAccessRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -256,6 +263,11 @@ func (m *_AccessControlDataInvalidAccessRequest) parse(ctx context.Context, read
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'accessControlDirection' field"))
 	}
 	m.AccessControlDirection = accessControlDirection
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (3))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "an access request is shorter than its network, access point and direction"})
+	}
 
 	data, err := readBuffer.ReadByteArray("data", int(int32(commandTypeContainer.NumBytes())-int32(int32(3))))
 	if err != nil {

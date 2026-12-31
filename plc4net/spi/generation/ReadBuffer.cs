@@ -82,6 +82,22 @@ namespace org.apache.plc4net.spi.generation
             return _reader.Position - _startBit;
         }
 
+        /// <summary>
+        /// Fails the read of an array element by element when the element just read did not
+        /// move the position (in bits, see <see cref="GetPos"/>) past <paramref name="positionBefore"/>.
+        /// An array whose end is a position is read until the position gets there, and an element
+        /// made only of optional fields can be read without reading a byte: it would be read again
+        /// and again while the list grows.
+        /// </summary>
+        public void EnsureAdvanced(int positionBefore, string arrayName, int item)
+        {
+            if (GetPos() <= positionBefore)
+            {
+                throw new ParseException(
+                    $"reading item {item} of {arrayName} did not advance the read position");
+            }
+        }
+
         public byte[] GetBytes()
         {
             return _data;
@@ -288,6 +304,91 @@ namespace org.apache.plc4net.spi.generation
             }
             EnsureReadable(bitLength);
             return _reader.ReadBytes(bitLength / 8);
+        }
+
+        /// <summary>
+        /// Reads a byte array whose size, in bytes, the message gives (an mspec <c>byte</c> array with a
+        /// <c>count</c> or <c>length</c>). A size that is negative or larger than what is left of the
+        /// buffer fails with a <see cref="ParseException"/> naming the array, before anything is read or
+        /// allocated.
+        /// </summary>
+        public byte[] ReadByteArrayOfLength(string logicalName, long byteLength)
+        {
+            CheckByteLength(logicalName, byteLength);
+            return _reader.ReadBytes((int) byteLength);
+        }
+
+        /// <summary>
+        /// Returns the position (in bits, see <see cref="GetPos"/>) at which an array whose size, in
+        /// bytes, the message gives (an mspec array with a <c>length</c>) ends. A size that is negative
+        /// or larger than what is left of the buffer fails with a <see cref="ParseException"/> naming
+        /// the array, before its first element is read.
+        /// </summary>
+        public int GetEndPosOfLength(string arrayName, long byteLength)
+        {
+            CheckByteLength(arrayName, byteLength);
+            return GetPos() + (int) byteLength * 8;
+        }
+
+        /// <summary>
+        /// Returns the number of elements of an array whose count the message gives (an mspec array
+        /// with a <c>count</c>). Every element takes at least <paramref name="minElementBits"/> bits, and
+        /// at least one: a count that is negative, or names more elements than the bits left in the
+        /// buffer can hold, fails with a <see cref="ParseException"/> naming the array, before its first
+        /// element is read.
+        /// </summary>
+        public int GetCount(string arrayName, long count, int minElementBits)
+        {
+            if (count < 0)
+            {
+                throw new ParseException($"the count of {arrayName} is negative: {count}");
+            }
+            var bitsPerElement = Math.Max(1, minElementBits);
+            var bitsLeft = (long) _endBit - _reader.Position;
+            if (count > bitsLeft / bitsPerElement)
+            {
+                throw new ParseException(
+                    $"the count of {arrayName} is {count}, but only {bitsLeft} bits are left for elements of at least {bitsPerElement} bits");
+            }
+            return (int) count;
+        }
+
+        /// <summary>
+        /// Reads a string whose length, in bits, the message gives (an mspec <c>vstring</c>). A length
+        /// that is negative, not a whole number of bytes, or larger than what is left of the buffer fails
+        /// with a <see cref="ParseException"/> naming the field, before anything is read.
+        /// </summary>
+        public string ReadStringOfLength(string logicalName, long bitLength, Encoding encoding)
+        {
+            if (bitLength < 0)
+            {
+                throw new ParseException($"the length of {logicalName} is negative: {bitLength} bits");
+            }
+            if (bitLength % 8 != 0)
+            {
+                throw new ParseException($"the length of {logicalName} is {bitLength} bits, not a whole number of bytes");
+            }
+            var bitsLeft = (long) _endBit - _reader.Position;
+            if (bitLength > bitsLeft)
+            {
+                throw new ParseException(
+                    $"the length of {logicalName} is {bitLength} bits, but only {bitsLeft} bits are left");
+            }
+            return ReadString(logicalName, (int) bitLength, encoding);
+        }
+
+        private void CheckByteLength(string name, long byteLength)
+        {
+            var bytesLeft = (_endBit - _reader.Position) / 8;
+            if (byteLength < 0)
+            {
+                throw new ParseException($"the length of {name} is negative: {byteLength} bytes");
+            }
+            if (byteLength > bytesLeft)
+            {
+                throw new ParseException(
+                    $"the length of {name} is {byteLength} bytes, but only {bytesLeft} bytes are left");
+            }
         }
 
         private void EnsureReadable(int bitLength)

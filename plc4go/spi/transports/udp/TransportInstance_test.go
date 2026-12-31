@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/nettest"
 
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/transports"
 )
 
@@ -164,11 +165,12 @@ func TestTransportInstance_Connect(t *testing.T) {
 			args: args{ctx: t.Context()},
 		},
 		{
-			name: "connect with wrong address", // TODO: not sure how to tests undialable ips here
+			name: "connect with invalid remote port", // Invalid independently of broadcast routing.
 			fields: fields{
-				RemoteAddress: &net.UDPAddr{IP: net.IPv4(255, 255, 255, 255), Port: 12},
+				RemoteAddress: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 65536},
 			},
-			args: args{ctx: t.Context()},
+			args:    args{ctx: t.Context()},
+			wantErr: true,
 		},
 		{
 			name: "connect with localAddress",
@@ -789,4 +791,19 @@ func TestTransportInstance_Write_clearsAnExpiredDeadline(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	assert.NoError(t, m.Write(context.Background(), []byte{2}))
+}
+
+// FillBuffer classifies a full read buffer where it happens, because that is the only place that
+// knows the peek simply reached the end of the buffer. Classification here must not overrule it:
+// before this, an error that arrived already classified still fell into the catch-all below and
+// came back fatal.
+func TestTransportInstance_ClassifyError_keepsAnExistingClassification(t *testing.T) {
+	m := &TransportInstance{}
+	alreadyClassified := transports.NewTransportError(transports.TransportErrorTransient,
+		errors.Wrap(bufio.ErrBufferFull, "Error while peeking"))
+
+	kind := m.ClassifyError(alreadyClassified)
+
+	assert.Equal(t, transports.TransportErrorTransient, kind)
+	assert.False(t, kind.IsFatal())
 }

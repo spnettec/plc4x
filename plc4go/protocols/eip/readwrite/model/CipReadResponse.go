@@ -65,6 +65,7 @@ func NewCipReadResponse(status uint8, extStatus []uint16, data CIPData) *_CipRea
 		Data:                       data,
 	}
 	_result.CipServiceResponseContract.(*_CipServiceResponse)._SubType = _result
+	_result.CipServiceResponseContract.(*_CipServiceResponse).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 
@@ -246,6 +247,13 @@ func (m *_CipReadResponse) parse(ctx context.Context, readBuffer utils.ReadBuffe
 	if pullErr := readBuffer.PullContext("CipReadResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CipReadResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CipReadResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

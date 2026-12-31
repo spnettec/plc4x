@@ -222,7 +222,8 @@ plc4c_return_code plc4c_s7_read_write_data_item_parse(plc4x_spi_context ctx, plc
                     return _res;
                 }
 
-                *data_item = plc4c_data_create_char_data(*value);
+                *data_item = plc4c_data_create_char_data(value[0]);
+                free(value);
 
     } else         if(strcmp(dataProtocolId, "IEC61131_WCHAR") == 0) { /* CHAR */
 
@@ -233,12 +234,16 @@ plc4c_return_code plc4c_s7_read_write_data_item_parse(plc4x_spi_context ctx, plc
                     return _res;
                 }
 
-                *data_item = plc4c_data_create_char_data(*value);
+                *data_item = plc4c_data_create_wchar_data(plc4c_spi_utf8_first_code_point(value));
+                free(value);
 
     } else         if(strcmp(dataProtocolId, "IEC61131_STRING") == 0) { /* STRING */
 
                 // Manual Field (value)
                 char* value = (char*) (plc4c_s7_read_write_parse_s7_string(readBuffer, stringLength, "UTF8"));
+                if(value == NULL) {
+                    return PARSE_ERROR;
+                }
 
                 *data_item = plc4c_data_create_string_data(stringLength, value);
 
@@ -246,6 +251,9 @@ plc4c_return_code plc4c_s7_read_write_data_item_parse(plc4x_spi_context ctx, plc
 
                 // Manual Field (value)
                 char* value = (char*) (plc4c_s7_read_write_parse_s7_string(readBuffer, stringLength, "UTF16BE"));
+                if(value == NULL) {
+                    return PARSE_ERROR;
+                }
 
                 *data_item = plc4c_data_create_string_data(stringLength, value);
 

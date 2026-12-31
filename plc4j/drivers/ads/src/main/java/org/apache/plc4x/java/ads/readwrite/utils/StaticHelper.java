@@ -33,6 +33,9 @@ import java.util.Arrays;
 
 public class StaticHelper {
 
+    private static final WithOption SINT_OPT = WithOption.WithSignedIntegerEncoding("twos-complement");
+    private static final WithOption UINT_OPT = WithOption.WithUnsignedIntegerEncoding("unsigned-binary");
+
     private static final String[] DEFAULT_CHARSETS = {"ASCII", "UTF-8", "GBK", "GB2312", "BIG5", "GB18030"};
     private static final Charset WINDOWS_1252 = Charset.forName("Windows-1252");
 
@@ -60,15 +63,15 @@ public class StaticHelper {
         boolean wide = isWideEncoding(encoding);
         byte[] raw = new byte[wide ? stringLength * 2 : stringLength];
         for (int i = 0; i < raw.length; i++) {
-            raw[i] = io.readSignedByte(8);
+            raw[i] = io.readSignedByte(8, SINT_OPT);
         }
         if (wide) {
-            int terminator = io.readUnsignedInt(16);
+            int terminator = io.readUnsignedInt(16, UINT_OPT);
             if (terminator != 0x0000) {
                 throw new BufferException("Expected 0x0000, but found " + terminator);
             }
         } else {
-            short terminator = io.readUnsignedShort(8);
+            short terminator = io.readUnsignedShort(8, UINT_OPT);
             if (terminator != 0x00) {
                 throw new BufferException("Expected 0x00, but found " + terminator);
             }
@@ -88,12 +91,12 @@ public class StaticHelper {
         byte[] encoded = stringValue.getBytes(charset);
         int dataLength = wide ? stringLength * 2 : stringLength;
         for (int i = 0; i < dataLength; i++) {
-            io.writeSignedByte(8, i < encoded.length ? encoded[i] : 0);
+            io.writeSignedByte(8, i < encoded.length ? encoded[i] : 0, SINT_OPT);
         }
         if (wide) {
-            io.writeUnsignedInt(16, 0x0000);
+            io.writeUnsignedInt(16, 0x0000, UINT_OPT);
         } else {
-            io.writeUnsignedShort(8, (short) 0x00);
+            io.writeUnsignedShort(8, (short) 0x00, UINT_OPT);
         }
     }
 

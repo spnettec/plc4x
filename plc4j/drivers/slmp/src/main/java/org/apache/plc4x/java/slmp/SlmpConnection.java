@@ -87,8 +87,9 @@ public class SlmpConnection extends PollingSubscriptionConnectionBase<SlmpConfig
 
     /**
      * Validates configuration values that are consumed later without their own range check.
-     * The configuration is populated by direct field injection (bypassing the setters), so this
-     * is the guaranteed one-time enforcement point covering every construction path.
+     * A connection string is already checked when it is read (the @Specified ranges of the generated
+     * SlmpConfiguration); this covers a configuration built in code through its setters, which check
+     * nothing.
      */
     private void validateConfiguration() throws PlcConnectionException {
         SlmpConfiguration configuration = getConfiguration();

@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.apache.plc4x.java.ads.resolution.AdsTableFixtures.*;
@@ -380,6 +381,25 @@ class TagResolverTest {
     }
 
     /**
+     * Type names are protocol identifiers: folding their case must not depend on the default
+     * locale. In Turkish, "int".toUpperCase() is "\u0130NT" (dotted capital I), which names no type.
+     */
+    @Test
+    void plcValueTypeForName_foldsCaseIndependentOfTheDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            assertEquals(PlcValueType.INT, TagResolver.plcValueTypeForName("int", null));
+            assertEquals(PlcValueType.LINT, TagResolver.plcValueTypeForName("lint", null));
+            // Not a PlcValueType, resolved through AdsDataType.
+            assertEquals(PlcValueType.BOOL, TagResolver.plcValueTypeForName("bit", null));
+            assertEquals(PlcValueType.DINT, TagResolver.plcValueTypeForName("int32", null));
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
+    }
+
+    /**
      * With 'load-symbol-and-data-type-tables' disabled the tables are never fetched, so symbolic
      * addresses cannot be resolved at all. Saying that is far more useful than reporting every
      * symbol as unknown, which is what a user saw before - see GH-1626.
@@ -447,5 +467,89 @@ class TagResolverTest {
 
         assertEquals(PlcValueType.DINT, shaped.plcValueType());
         assertTrue(shaped.remainingArrayInfo().isEmpty());
+    }
+
+    /**
+     * GH-2903: IEC 61131-3 identifiers are case insensitive. TwinCAT 3 keeps a name as declared,
+     * TwinCAT 2 upper cases it, so a symbol, a struct member and a type name are found whatever
+     * their case once the tables are the driver's case-insensitive ones.
+     */
+    @Test
+    void symbolsMembersAndTypesResolveWhateverTheirCase() {
+        TagResolver caseInsensitive = new TagResolver(
+            CaseInsensitiveNameTable.of(symbols), CaseInsensitiveNameTable.of(types));
+
+        ResolvedAdsTag scalar = caseInsensitive.resolve(new SymbolicAdsTag("main.G_S32", null, List.of()));
+        assertEquals(0x100, scalar.indexOffset());
+        assertEquals(PlcValueType.DINT, scalar.plcValueType());
+
+        ResolvedAdsTag member = caseInsensitive.resolve(new SymbolicAdsTag("MAIN.G_SIMPLE.S8", null, List.of()));
+        assertEquals(0x400, member.indexOffset());
+        assertEquals(PlcValueType.SINT, member.plcValueType());
+
+        // A symbol whose type name differs in case from the one in the type table (TwinCAT 2
+        // upper cases type names, a hand-written table may not).
+        symbols.put("MAIN.G_PLANT2", symbol("MAIN.G_PLANT2", "TPLANT", 0x4040, 0x600, 40));
+        ResolvedAdsTag nested = new TagResolver(CaseInsensitiveNameTable.of(symbols), CaseInsensitiveNameTable.of(types))
+            .resolve(new SymbolicAdsTag("main.g_plant2.CHANNELS[2].ID", null, List.of()));
+        assertEquals(0x600 + 20, nested.indexOffset());
+
+        assertThrows(PlcInvalidTagException.class,
+            () -> caseInsensitive.resolve(new SymbolicAdsTag("MAIN.g_s33", null, List.of())));
+    }
+
+    @Test
+    void anExactlySpelledMemberWinsOverOneThatDiffersOnlyInCase() {
+        AdsDataTypeTableEntry twoSpellings = struct("TTwo", 4, List.of(
+            field("Value", "INT", 0, 2),
+            field("value", "INT", 2, 2)));
+        assertEquals(0, TagResolver.childByName(twoSpellings, "Value").getOffset());
+        assertEquals(2, TagResolver.childByName(twoSpellings, "value").getOffset());
+        assertEquals(0, TagResolver.childByName(twoSpellings, "VALUE").getOffset());
+        assertNull(TagResolver.childByName(twoSpellings, "values"));
+    }
+
+    /**
+     * TwinCAT 2 uploads only its complex data types, so a symbol declared with a primitive finds
+     * no entry in the type table. It is read from where the symbol lies, as large as the symbol
+     * is; before, it was refused as an unknown data type.
+     */
+    @Test
+    void aSymbolOfAPrimitiveTheTableDoesNotHold() {
+        symbols.put(".ISAYAC", symbol(".ISAYAC", "INT16", 0x4040, 0x3e, 2));
+        symbols.put(".CURRENTUSERNAME", symbol(".CURRENTUSERNAME", "STRING(40)", 0x4040, 0xbf, 41));
+        symbols.put("MAIN.COUNTER", symbol("MAIN.COUNTER", "DWORD", 0x4040, 0x10, 4));
+        symbols.put(".UNKNOWN", symbol(".UNKNOWN", "ST_NOT_UPLOADED", 0x4040, 0x20, 4));
+        symbols.put(".TABLE", symbol(".TABLE", "STRING_TABLE", 0x4040, 0x30, 4));
+        symbols.put(".TOOLONG", symbol(".TOOLONG", "STRING(99999999999)", 0x4040, 0x40, 4));
+        symbols.put(".STRUCT", symbol(".STRUCT", "Struct", 0x4040, 0x50, 4));
+        TagResolver tc2 = new TagResolver(CaseInsensitiveNameTable.of(symbols), CaseInsensitiveNameTable.of(types));
+
+        ResolvedAdsTag int16 = tc2.resolve(SymbolicAdsTag.of(".ISAYAC"));
+        assertEquals(0x3e, int16.indexOffset());
+        assertEquals(2, int16.sizeInBytes());
+        assertEquals(PlcValueType.INT, int16.plcValueType());
+        assertEquals(0x3e, tc2.resolve(SymbolicAdsTag.of(".iSayac")).indexOffset());
+
+        ResolvedAdsTag string = tc2.resolve(SymbolicAdsTag.of(".CURRENTUSERNAME"));
+        assertEquals(PlcValueType.STRING, string.plcValueType());
+        assertEquals(40, string.stringLength());
+        assertEquals(41, string.sizeInBytes());
+        assertEquals("GBK", tc2.resolve(SymbolicAdsTag.of(".CURRENTUSERNAME|GBK")).stringEncoding());
+
+        assertEquals(PlcValueType.DWORD, tc2.resolve(SymbolicAdsTag.of("MAIN.COUNTER")).plcValueType());
+
+        // Nothing lies inside a primitive, and a type that is neither uploaded nor a primitive is
+        // still unknown.
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".ISAYAC[1]")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".ISAYAC[0..1]")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".ISAYAC.BIT")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".UNKNOWN")));
+        // Names that only look like a primitive.
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".TABLE")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".TOOLONG")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".STRUCT")));
+        // The leading dot is part of the name: without it there is no such symbol.
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of("ISAYAC")));
     }
 }

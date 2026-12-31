@@ -221,11 +221,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x02 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -272,11 +283,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x01 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -361,11 +383,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x0F ) && ( response == false ) 
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -432,11 +465,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x04 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -483,11 +527,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x03 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -572,11 +627,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x10 ) && ( response == false ) 
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -659,11 +725,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x17 ) && ( response == false ) 
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -690,11 +767,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x17 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -798,11 +886,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x18 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) fifoCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (fifoCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 16)) {
+      free(fifoValue);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       uint16_t* _value = malloc(sizeof(uint16_t));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_unsigned_short(readBuffer, 16, (uint16_t*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(fifoValue, _value);
@@ -829,15 +928,27 @@ if( ( errorFlag == false ) && ( functionFlag == 0x14 ) && ( response == false ) 
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_read_file_record_request_items = items;
@@ -861,15 +972,27 @@ if( ( errorFlag == false ) && ( functionFlag == 0x14 ) && ( response == true ) )
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_read_file_record_response_items = items;
@@ -893,15 +1016,27 @@ if( ( errorFlag == false ) && ( functionFlag == 0x15 ) && ( response == false ) 
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_write_file_record_request_items = items;
@@ -925,15 +1060,27 @@ if( ( errorFlag == false ) && ( functionFlag == 0x15 ) && ( response == true ) )
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_write_file_record_response_items = items;
@@ -1064,11 +1211,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x0C ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) (byteCount) - (6);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) ((byteCount) - (6));
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(events);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(events, _value);
@@ -1098,11 +1256,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x11 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -1218,8 +1387,15 @@ if( ( errorFlag == false ) && ( functionFlag == 0x2B ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numberOfObjects;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numberOfObjects);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(objects);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_device_information_object* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_device_information_object_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -1280,11 +1456,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_discrete_inputs_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_discrete_inputs_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_discrete_inputs_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1315,11 +1495,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_coils_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_coils_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_coils_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1378,11 +1562,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_coils_request_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_coils_request_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_write_multiple_coils_request_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1429,11 +1617,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_input_registers_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_input_registers_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_input_registers_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1464,11 +1656,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_holding_registers_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_holding_registers_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_holding_registers_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1527,11 +1723,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_holding_registers_request_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_holding_registers_request_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_write_multiple_holding_registers_request_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1586,11 +1786,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_request_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_request_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_write_multiple_holding_registers_request_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1605,11 +1809,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_write_multiple_holding_registers_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1684,11 +1892,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (fifoValue)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_fifo_queue_response_fifo_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_fifo_queue_response_fifo_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       uint16_t* _value = (uint16_t*) plc4c_utils_list_get_value(_message->modbus_pdu_read_fifo_queue_response_fifo_value, curItem);
-      plc4c_spi_write_unsigned_short(writeBuffer, 16, *_value);
+      _res = plc4c_spi_write_unsigned_short(writeBuffer, 16, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1703,9 +1915,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item* _value = (plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item*) plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_request_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1725,9 +1938,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item* _value = (plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item*) plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_response_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1747,9 +1961,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item* _value = (plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item*) plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_request_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1769,9 +1984,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item* _value = (plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item*) plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_response_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1879,11 +2095,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (events)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_get_com_event_log_response_events);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_get_com_event_log_response_events);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_get_com_event_log_response_events, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1902,11 +2122,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_report_server_id_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_report_server_id_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_report_server_id_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1973,9 +2197,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (objects)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_device_information_object* _value = (plc4c_modbus_read_write_modbus_device_information_object*) plc4c_utils_list_get_value(_message->modbus_pdu_read_device_identification_response_objects, curItem);
       _res = plc4c_modbus_read_write_modbus_device_information_object_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -2303,8 +2528,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_read_file_record_request_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_request_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item*) curElement);
     }
@@ -2320,8 +2545,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_read_file_record_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_response_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item*) curElement);
     }
@@ -2337,8 +2562,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_write_file_record_request_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_request_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item*) curElement);
     }
@@ -2354,8 +2579,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_write_file_record_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_response_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item*) curElement);
     }
@@ -2500,8 +2725,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_read_device_identification_response_objects != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_read_device_identification_response_objects, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_device_information_object_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_device_information_object*) curElement);
     }

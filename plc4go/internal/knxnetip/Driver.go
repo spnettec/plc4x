@@ -50,7 +50,7 @@ func NewDriver(_options ...options.WithOption) *Driver {
 		log:        customLogger,
 		_options:   _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "knxnet-ip", "KNXNet/IP", "udp", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "knxnet-ip", "KNXNet/IP", KnxnetIpDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -66,8 +66,15 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 	if !ok {
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
+	// Refuse a connection string whose options do not parse, and report the ones nothing reads, before
+	// anything is opened.
+	if _, err := ParseFromOptions(connectionLog, driverOptions); err != nil {
+		return nil, errors.Wrap(err, "invalid connection options")
+	}
 	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	driverOptions["defaultUdpPort"] = []string{"3671"}
+	for key, value := range KnxnetIpDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,

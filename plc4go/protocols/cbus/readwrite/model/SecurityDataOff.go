@@ -230,8 +230,20 @@ func (m *_SecurityDataOff) parse(ctx context.Context, readBuffer utils.ReadBuffe
 	if pullErr := readBuffer.PullContext("SecurityDataOff"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SecurityDataOff")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SecurityDataOff")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (1))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a security command is shorter than its argument"})
+	}
 
 	data, err := readBuffer.ReadByteArray("data", int(int32(commandTypeContainer.NumBytes())-int32(int32(1))))
 	if err != nil {

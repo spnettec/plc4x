@@ -90,7 +90,9 @@ func (m *TransportInstance) Connect(ctx context.Context) error {
 		return errors.New("Required remote address missing")
 	}
 	var err error
-	var d net.Dialer
+	d := net.Dialer{
+		Timeout: time.Duration(m.ConnectTimeout) * time.Millisecond,
+	}
 	m.tcpConn, err = d.DialContext(ctx, "tcp", m.RemoteAddress.String())
 	if err != nil {
 		return errors.Wrap(err, "error connecting to remote address")
@@ -199,6 +201,11 @@ func (m *TransportInstance) String() string {
 func (m *TransportInstance) ClassifyError(err error) transports.TransportErrorKind {
 	if err == nil {
 		return transports.TransportErrorUnknown
+	}
+	// An error that already carries a classification keeps it: whoever produced it knew what
+	// it meant there, and the catch-all at the end of this function does not.
+	if transportError, ok := transports.AsTransportError(err); ok {
+		return transportError.Kind()
 	}
 	if transports.ErrorIs(err, io.EOF) || transports.ErrorIs(err, net.ErrClosed) {
 		return transports.TransportErrorFatal

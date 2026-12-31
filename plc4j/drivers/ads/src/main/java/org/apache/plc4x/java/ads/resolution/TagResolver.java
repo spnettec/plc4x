@@ -31,6 +31,7 @@ import org.apache.plc4x.java.api.types.PlcValueType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -85,6 +86,18 @@ public final class TagResolver {
             throw new PlcInvalidTagException("Unknown symbol: " + root.baseSegment());
         }
         AdsDataTypeTableEntry dataType = dataTypeTable.get(symbol.getDataTypeName());
+        if (dataType == null && isPrimitive(symbol.getDataTypeName())) {
+            // TwinCAT 2 uploads only its complex data types: a symbol declared with a primitive
+            // (INT16, DWORD, STRING(40)) finds no entry. The symbol itself says where it lies and
+            // how large it is, as a struct member of a primitive type does (see resolveChild).
+            if (!root.arrayIndices().isEmpty() || root.child() != null) {
+                throw new PlcInvalidTagException(
+                    "Cannot descend into " + root.baseSegment() + " of primitive type "
+                        + symbol.getDataTypeName());
+            }
+            return primitiveLeaf(symbol.getGroup(), symbol.getOffset(), symbol.getDataTypeName(),
+                symbol.getSize(), tag.getStringEncoding(symbol.getDataTypeName()));
+        }
         if (dataType == null) {
             throw new PlcInvalidTagException(
                 "Unknown data type for symbol " + root.baseSegment() + ": " + symbol.getDataTypeName());
@@ -324,6 +337,15 @@ public final class TagResolver {
                     + dataType.getArrayInfo().size() + ")");
         }
 
+        if (fullyIndexed && child == null && selection.stream().anyMatch(ArrayInfo::isRange)) {
+            // A range of elements of this array: decoded and encoded as elements of this array,
+            // as a partially indexed one is, which takes the name of the array, not that of its
+            // element. With the element's name a decoder looked for the element type of the
+            // element and failed. scaleToSelection makes it a list of as many elements as the
+            // range spans.
+            return new ResolvedAdsTag(indexGroup, indexOffset, elementSize,
+                dataType.getMainName(), PlcValueType.List, 0, Collections.emptyList());
+        }
         if (fullyIndexed) {
             // Recurse into the element type with no array indices.
             String elementTypeName = dataType.getSecondaryName();
@@ -352,18 +374,32 @@ public final class TagResolver {
             dataType.getMainName(), PlcValueType.List, 0, stringEncoding, remaining);
     }
 
+    /**
+     * The member of a struct with the given name. IEC 61131-3 identifiers are case insensitive and
+     * TwinCAT 2 upper cases them, so a member is found whatever the case of the name; a member
+     * spelled exactly as asked for wins.
+     *
+     * @return the member, or {@code null} if the struct has none of that name.
+     */
+    public static AdsDataTypeTableEntry childByName(AdsDataTypeTableEntry dataType, String name) {
+        AdsDataTypeTableEntry caseInsensitiveMatch = null;
+        for (AdsDataTypeTableEntry c : dataType.getChildren()) {
+            if (c.getMainName().equals(name)) {
+                return c;
+            }
+            if (caseInsensitiveMatch == null && c.getMainName().equalsIgnoreCase(name)) {
+                caseInsensitiveMatch = c;
+            }
+        }
+        return caseInsensitiveMatch;
+    }
+
     private ResolvedAdsTag resolveChild(long indexGroup, long indexOffset,
                                         AdsDataTypeTableEntry dataType,
                                         String stringEncoding,
                                         AddressParser.AddressPart child,
                                         List<ArrayInfo> selection) {
-        AdsDataTypeTableEntry fieldEntry = null;
-        for (AdsDataTypeTableEntry c : dataType.getChildren()) {
-            if (c.getMainName().equals(child.baseSegment())) {
-                fieldEntry = c;
-                break;
-            }
-        }
+        AdsDataTypeTableEntry fieldEntry = childByName(dataType, child.baseSegment());
         if (fieldEntry == null) {
             throw new PlcInvalidTagException(
                 "Field '" + child.baseSegment() + "' not found in struct " + dataType.getMainName());
@@ -422,21 +458,37 @@ public final class TagResolver {
             stringLen, stringEncoding, Collections.emptyList());
     }
 
-    /** Extracts the {@code N} from {@code STRING(N)} / {@code WSTRING(N)}, or {@code 0}. */
+    /**
+     * Extracts the {@code N} from {@code STRING(N)} / {@code WSTRING(N)}, or {@code 0} when the name
+     * declares no length. A length longer than a value can hold is {@code -1}, which encoding and
+     * decoding refuse.
+     */
     public static int extractStringLength(String typeName) {
-        if (typeName == null) return 0;
-        if (typeName.startsWith("STRING(") || typeName.startsWith("WSTRING(")) {
-            int open = typeName.indexOf('(');
-            int close = typeName.indexOf(')');
-            if (open > 0 && close > open) {
-                try {
-                    return Integer.parseInt(typeName.substring(open + 1, close));
-                } catch (NumberFormatException ignored) {
-                    return 0;
-                }
-            }
+        if (typeName == null || !(typeName.startsWith("STRING(") || typeName.startsWith("WSTRING("))) {
+            return 0;
         }
-        return 0;
+        int length = AdsTypeResolution.sizedStringLength(typeName);
+        if (length >= 0) {
+            return length;
+        }
+        // Digits, but more of them than the bound allows, are a length too long; anything else
+        // declares none.
+        int open = typeName.indexOf('(') + 1;
+        int close = typeName.length() - 1;
+        boolean digits = close > open && typeName.charAt(close) == ')';
+        for (int i = open; digits && i < close; i++) {
+            digits = Character.isDigit(typeName.charAt(i));
+        }
+        return digits ? -1 : 0;
+    }
+
+    /**
+     * Whether the type name names a primitive PLC4X can read (a STRING(n) only with a length a
+     * value can hold): not a struct, an array or a type the table should have held.
+     */
+    private static boolean isPrimitive(String typeName) {
+        PlcValueType type = AdsTypeResolution.primitiveValueType(typeName);
+        return type != null && type != PlcValueType.Struct && type != PlcValueType.List;
     }
 
     /** Resolve a primitive type name to its PlcValueType. Returns {@code Struct} for unknowns. */
@@ -447,12 +499,12 @@ public final class TagResolver {
         if (typeName.startsWith("STRING")) return PlcValueType.STRING;
         if (typeName.startsWith("WSTRING")) return PlcValueType.WSTRING;
         try {
-            return PlcValueType.valueOf(typeName.toUpperCase());
+            return PlcValueType.valueOf(typeName.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ignored) {
             // try via AdsDataType enum
         }
         try {
-            AdsDataType ads = AdsDataType.valueOf(typeName.toUpperCase());
+            AdsDataType ads = AdsDataType.valueOf(typeName.toUpperCase(Locale.ROOT));
             return ads.getPlcValueType();
         } catch (IllegalArgumentException ignored) {
             // fall through

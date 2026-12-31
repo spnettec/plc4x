@@ -24,6 +24,7 @@ using Microsoft.Extensions.Logging;
 using org.apache.plc4net.drivers.modbus.readwrite.model;
 using org.apache.plc4net.exceptions;
 using org.apache.plc4net.spi.drivers;
+using org.apache.plc4net.spi.drivers.options;
 using org.apache.plc4net.spi.transports;
 
 namespace org.apache.plc4net.drivers.modbus
@@ -45,19 +46,21 @@ namespace org.apache.plc4net.drivers.modbus
 
         private ushort _lastTransactionId;
         private ushort _expectedTransactionId;
+        private byte _expectedUnitIdentifier;
         private ModbusTcpADU? _response;
 
         public ModbusTcpConnection(ConnectionString connectionString, ITransportInstance transport)
-            : base(connectionString, transport)
+            : this(connectionString, transport, null)
         {
-            var unitId = IntParameter(connectionString, 1, "default-unit-identifier", "unit-identifier");
-            if (unitId < 0 || unitId > 255)
-            {
-                throw new PlcConnectionException(
-                    $"default-unit-identifier must be between 0 and 255, but was {unitId}.");
-            }
-            UnitIdentifier = (byte)unitId;
-            _requestTimeoutMs = RequestTimeoutMs(connectionString);
+        }
+
+        /// <param name="logger">Where the connection logs, also while it reads its options; null for none.</param>
+        public ModbusTcpConnection(ConnectionString connectionString, ITransportInstance transport, ILogger? logger)
+            : base(connectionString, transport,
+                ModbusSettings.From(ModbusTcpOptions.Parse(new OptionReader(connectionString))), logger)
+        {
+            UnitIdentifier = Settings.DefaultUnitIdentifier;
+            _requestTimeoutMs = Settings.RequestTimeoutMs;
 
             _codec = new ModbusTcpMessageCodec(transport, OnMessage);
 
@@ -71,8 +74,35 @@ namespace org.apache.plc4net.drivers.modbus
         /// <summary>The unit identifier that every request carries.</summary>
         public byte UnitIdentifier { get; }
 
+        /// <summary>Reads basic device identification, following paginated FC 43/14 responses.</summary>
+        public async Task<System.Collections.Generic.IReadOnlyDictionary<byte, byte[]>> IdentifyAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var objects = new System.Collections.Generic.Dictionary<byte, byte[]>();
+            byte next = 0;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var response = await ExchangeAsync(new ModbusPDUReadDeviceIdentificationRequest(
+                    ModbusDeviceInformationLevel.BASIC, next), null, cancellationToken).ConfigureAwait(false);
+                if (response is not ModbusPDUReadDeviceIdentificationResponse identification
+                    || identification.Level != ModbusDeviceInformationLevel.BASIC)
+                    throw new ModbusDriverException("Device identification returned an exception or unexpected response.");
+                foreach (var item in identification.Objects)
+                {
+                    if (item.ObjectId < next || !objects.TryAdd(item.ObjectId, item.Data))
+                        throw new ModbusDriverException("Device identification returned duplicate or stale objects.");
+                }
+                if (identification.MoreFollows == ModbusDeviceInformationMoreFollows.NO_MORE_OBJECTS_AVAILABLE)
+                    return objects;
+                if (identification.NextObjectId <= next)
+                    throw new ModbusDriverException("Device identification pagination did not advance.");
+                next = identification.NextObjectId;
+            }
+        }
+
         protected override async Task<ModbusPDU> ExchangeAsync(
-            ModbusPDU request, CancellationToken cancellationToken)
+            ModbusPDU request, byte? unitIdentifier, CancellationToken cancellationToken)
         {
             await _exchangeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -80,9 +110,10 @@ namespace org.apache.plc4net.drivers.modbus
                 var transactionId = NextTransactionId(_lastTransactionId);
                 _lastTransactionId = transactionId;
                 _expectedTransactionId = transactionId;
+                _expectedUnitIdentifier = unitIdentifier ?? UnitIdentifier;
                 _response = null;
 
-                _codec.Send(new ModbusTcpADU(transactionId, UnitIdentifier, request));
+                _codec.Send(new ModbusTcpADU(transactionId, _expectedUnitIdentifier, request));
                 var deadline = Environment.TickCount64 + _requestTimeoutMs;
 
                 // A response left over from an earlier request that timed out carries
@@ -147,11 +178,11 @@ namespace org.apache.plc4net.drivers.modbus
             // It is dropped and the request keeps waiting for the right frame until it times
             // out; it is never sent again, since a rejected acknowledgement does not show
             // that the device left the write undone.
-            if (adu.UnitIdentifier != UnitIdentifier)
+            if (adu.UnitIdentifier != _expectedUnitIdentifier)
             {
                 Logger.LogWarning(
                     "Modbus TCP: discarded a response from unit {Got} to transaction {Transaction}, waiting for unit {Want}",
-                    adu.UnitIdentifier, adu.TransactionIdentifier, UnitIdentifier);
+                    adu.UnitIdentifier, adu.TransactionIdentifier, _expectedUnitIdentifier);
                 return;
             }
             _response = adu;
@@ -176,6 +207,7 @@ namespace org.apache.plc4net.drivers.modbus
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing) Close();
             if (disposing)
             {
                 _exchangeGate.Dispose();

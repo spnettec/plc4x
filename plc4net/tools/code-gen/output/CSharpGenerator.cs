@@ -539,6 +539,14 @@ namespace org.apache.plc4net.tools.codegen.output
                     c.Line($"var {Camel(vf.Name)} = {WithType(r.Render(vf.ValueExpression), vf.Type)};");
                     break;
 
+                case ValidationField vl:
+                    c.Line($"if (!({r.Render(vl.ValidationExpression)}))");
+                    c.Indent();
+                    var message = vl.Description.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                    c.Line($"throw new ParseException(\"{message}\");");
+                    c.Outdent();
+                    break;
+
                 case UnsupportedField uf:
                     c.Line($"// TODO unsupported mspec field '{uf.MspecKeyword}': {uf.RawText}");
                     break;
@@ -553,7 +561,7 @@ namespace org.apache.plc4net.tools.codegen.output
 
             if (isByteArray && af.LoopType is ArrayField.Loop.Count or ArrayField.Loop.Length)
             {
-                c.Line($"var {name} = readBuffer.ReadByteArray(\"{af.Name}\", (int) ({r.Render(af.LoopExpression)}) * 8);");
+                c.Line($"var {name} = readBuffer.ReadByteArrayOfLength(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}));");
                 return;
             }
 
@@ -568,18 +576,31 @@ namespace org.apache.plc4net.tools.codegen.output
                 : null;
             if (af.LoopType == ArrayField.Loop.Length)
             {
-                c.Line($"var _{name}End = readBuffer.GetPos() + (int) ({r.Render(af.LoopExpression)}) * 8;");
+                c.Line($"var _{name}End = readBuffer.GetEndPosOfLength(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}));");
                 c.Line($"while (readBuffer.GetPos() < _{name}End)");
             }
             else
             {
-                c.Line($"var _{name}Cnt = (int) ({r.Render(af.LoopExpression)});");
+                // The count comes from the message: GetCount fails it with a ParseException when it is
+                // negative or names more elements than the bits left can hold, before the first one.
+                c.Line($"var _{name}Cnt = readBuffer.GetCount(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}), {MinElementBits(element)});");
                 c.Line($"for (var _{name}I = 0; _{name}I < _{name}Cnt; _{name}I++)");
             }
             c.Line("{");
             c.Indent();
             var read = CSharpTypeMapper.ReadCall(element, af.Name, ElementArgs(element, r, lastItem));
-            c.Line($"{name}.Add({read});");
+            if (af.LoopType == ArrayField.Loop.Length)
+            {
+                // Only the position ends this loop: an element that did not move it forward
+                // (one made only of optional fields can read nothing) would be read forever.
+                c.Line($"var _{name}Before = readBuffer.GetPos();");
+                c.Line($"{name}.Add({read});");
+                c.Line($"readBuffer.EnsureAdvanced(_{name}Before, \"{af.Name}\", {name}.Count - 1);");
+            }
+            else
+            {
+                c.Line($"{name}.Add({read});");
+            }
             c.Outdent();
             c.Line("}");
         }
@@ -1598,7 +1619,7 @@ namespace org.apache.plc4net.tools.codegen.output
             var element = (SimpleTypeReference) af.Type!;
             var wrap = DataIoPlcWrapper(element);
             c.Line("var value = new System.Collections.Generic.List<IPlcValue>();");
-            c.Line($"var _valueCnt = (int) ({r.Render(af.LoopExpression)});");
+            c.Line($"var _valueCnt = readBuffer.GetCount(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}), {MinElementBits(element)});");
             c.Line("for (var _i = 0; _i < _valueCnt; _i++)");
             c.Line("{");
             c.Indent();
@@ -1646,7 +1667,7 @@ namespace org.apache.plc4net.tools.codegen.output
                 switch (f)
                 {
                     case ArrayField af:
-                        c.Line($"var {Camel(af.Name)} = readBuffer.ReadByteArray(\"{af.Name}\", (int) ({r.Render(af.LoopExpression)}) * 8);");
+                        c.Line($"var {Camel(af.Name)} = readBuffer.ReadByteArrayOfLength(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}));");
                         break;
                     default:
                         EmitDataIoFieldParse(c, f, r);
@@ -1845,7 +1866,7 @@ namespace org.apache.plc4net.tools.codegen.output
                 // vstring: the bit length is a run-time expression (modbus DataItem's
                 // `vstring 'stringLength * 8'`), already in bits.
                 case SimpleTypeReference { BaseType: SimpleTypeReference.Base.VString, LengthExpression: { } len }:
-                    return $"readBuffer.ReadString(\"{sf.Name}\", (int) ({r.Render(RewriteTypeEncoding(len, FieldEncoding(sf)))}), {CSharpTypeMapper.EncodingExpr(FieldEncoding(sf))})";
+                    return $"readBuffer.ReadStringOfLength(\"{sf.Name}\", (long) ({r.Render(RewriteTypeEncoding(len, FieldEncoding(sf)))}), {CSharpTypeMapper.EncodingExpr(FieldEncoding(sf))})";
                 default:
                     return CSharpTypeMapper.ReadCall(sf.Type, sf.Name);
             }
@@ -2118,6 +2139,7 @@ namespace org.apache.plc4net.tools.codegen.output
                 case ConstField c2: yield return c2.ReferenceValue; break;
                 case ReservedField r: yield return r.ReferenceValue; break;
                 case OptionalField o when o.Condition != null: yield return o.Condition; break;
+                case ValidationField vl: yield return vl.ValidationExpression; break;
                 case ManualField m:
                     yield return m.ParseExpression;
                     yield return m.SerializeExpression;
@@ -2134,7 +2156,7 @@ namespace org.apache.plc4net.tools.codegen.output
 
         private string ReadFieldValue(Field f, CSharpExpressionRenderer r) =>
             f.Type is SimpleTypeReference { BaseType: SimpleTypeReference.Base.VString, LengthExpression: { } len }
-                ? $"readBuffer.ReadString(\"{f.Name}\", (int) ({r.Render(len)}), {CSharpTypeMapper.EncodingExpr(VStringEncoding(f))})"
+                ? $"readBuffer.ReadStringOfLength(\"{f.Name}\", (long) ({r.Render(len)}), {CSharpTypeMapper.EncodingExpr(VStringEncoding(f))})"
                 : CSharpTypeMapper.ReadCall(f.Type, f.Name, ComplexArgs(f.Type, r));
 
         private static string VStringEncoding(Field f) =>
@@ -2200,6 +2222,12 @@ namespace org.apache.plc4net.tools.codegen.output
 
         // An array field's element type is always given in the grammar.
         private static TypeReference ElementType(ArrayField af) => af.Type!;
+
+        /// <summary>The fewest bits one element of an array takes: its width when that is fixed, otherwise
+        /// one bit (a complex element or a vstring), so a count is never checked against more than the
+        /// element can need.</summary>
+        private static int MinElementBits(TypeReference? element) =>
+            Math.Max(1, CSharpTypeMapper.FixedBitLength(element));
 
         private string PropertyType(Field f)
         {

@@ -39,7 +39,6 @@
 |`unit-identifier` |INT |0| |Modbus unit identifier (slave address). UMAS typically uses 0.
 |`request-timeout-ms` |INT |4000| |Timeout in milliseconds for UMAS requests.
 |`max-frame-size` |INT |65535| |Maximum UMAS frame size. The PLC reports its actual limit during InitComms.
-|`browser-generate-array-nodes` |BOOLEAN |true| |Tells the browser to generate artificial child nodes representing individual array elements.
 5+|Transport config options:
 5+|
 +++

@@ -285,6 +285,13 @@ func (m *_CALDataWrite) parse(ctx context.Context, readBuffer utils.ReadBuffer, 
 	if pullErr := readBuffer.PullContext("CALDataWrite"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CALDataWrite")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CALDataWrite")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -299,6 +306,11 @@ func (m *_CALDataWrite) parse(ctx context.Context, readBuffer utils.ReadBuffer, 
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'code' field"))
 	}
 	m.Code = code
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (2))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a write is shorter than its parameter number and code"})
+	}
 
 	parameterValue, err := ReadSimpleField[ParameterValue](ctx, "parameterValue", ReadComplex[ParameterValue](ParameterValueParseWithBufferProducer[ParameterValue]((ParameterType)(paramNo.ParameterType()), (uint8)(uint8(commandTypeContainer.NumBytes())-uint8(uint8(2)))), readBuffer), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {

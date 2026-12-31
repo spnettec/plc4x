@@ -272,6 +272,13 @@ func (m *_CALDataStatus) parse(ctx context.Context, readBuffer utils.ReadBuffer,
 	if pullErr := readBuffer.PullContext("CALDataStatus"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CALDataStatus")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CALDataStatus")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -286,6 +293,11 @@ func (m *_CALDataStatus) parse(ctx context.Context, readBuffer utils.ReadBuffer,
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'blockStart' field"))
 	}
 	m.BlockStart = blockStart
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (2))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a status reply is shorter than its application and block start"})
+	}
 
 	statusBytes, err := ReadCountArrayField[StatusByte](ctx, "statusBytes", ReadComplex[StatusByte](StatusByteParseWithBuffer, readBuffer), uint64(int32(commandTypeContainer.NumBytes())-int32(int32(2))), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {

@@ -19,6 +19,7 @@
 package org.apache.plc4x.java.profinet.gsdml;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -143,7 +144,7 @@ class GsdmlXmlTest {
     }
 
     @Test
-    void strictClassesStillReadWhatTheyKnow() throws IOException {
+    void dataItemsReadWhatTheyKnow() throws IOException {
         List<ProfinetDataItem> items = inputDataItems("\n  <DataItem DataType=\"Unsigned8\" TextId=\"t\" UseAsBits=\"true\">"
             + "<BitDataItem BitOffset=\"0\" TextId=\"b0\"/><BitDataItem BitOffset=\"1\" TextId=\"b1\"/></DataItem>\n");
 
@@ -151,19 +152,79 @@ class GsdmlXmlTest {
         assertEquals(1, items.get(0).getBitDataItem().get(1).getBitOffset());
     }
 
+    /**
+     * Newer GSDML versions add attributes and elements the model does not map, e.g. {@code Subordinate}
+     * on a DataItem and {@code Channel} in Input/Output (2.33+). They must not reject the file.
+     */
     @ParameterizedTest
     @ValueSource(strings = {
-        "<DataItem DataType=\"Unsigned8\" Subordinate=\"true\"/>",
+        "<DataItem DataType=\"Unsigned8\" Subordinate=\"true\" Id=\"i\"/>",
         "<DataItem DataType=\"Unsigned8\"><Unknown/></DataItem>",
-        "<DataItem DataType=\"Unsigned8\"/><Channel/>"})
-    void jackson3VendorExtensionsRemainTolerated(String inputContent) throws IOException {
-        assertEquals("Unsigned8", inputDataItems(inputContent).get(0).getDataType());
+        "<DataItem DataType=\"Unsigned8\"/><Channel Number=\"1\"><Data BitOffset=\"0\"/></Channel>"})
+    void unknownContentAroundDataItemsIsIgnored(String inputContent) throws IOException {
+        List<ProfinetDataItem> items = inputDataItems(inputContent);
+
+        assertEquals(1, items.size());
+        assertEquals("Unsigned8", items.get(0).getDataType());
     }
 
     @Test
     void structuredClassesStillRejectScalarText() {
         assertThrows(IOException.class,
             () -> inputDataItems("<DataItem DataType=\"Unsigned8\">text</DataItem>"));
+    }
+
+    @Test
+    void unknownContentInProfileBodyAndSystemDefinedSubmodulesIsIgnored() throws IOException {
+        ProfinetISO15745Profile profile = parse("<Unknown/><ApplicationProcess><DeviceAccessPointList>"
+            + "<DeviceAccessPointItem><SystemDefinedSubmoduleList Unknown=\"u\"><Unknown/>"
+            + "<InterfaceSubmoduleItem TextId=\"i\"/></SystemDefinedSubmoduleList>"
+            + "</DeviceAccessPointItem></DeviceAccessPointList></ApplicationProcess>");
+
+        assertEquals(1, profile.getProfileBody().getApplicationProcess().getDeviceAccessPointList().get(0)
+            .getSystemDefinedSubmoduleList().getInterfaceSubmodules().size());
+    }
+
+    private static ProfinetModuleItem module(String content) throws IOException {
+        return parse("<ApplicationProcess><ModuleList><ModuleItem ID=\"M1\" ModuleIdentNumber=\"0x1\">" + content
+            + "</ModuleItem></ModuleList></ApplicationProcess>")
+            .getProfileBody().getApplicationProcess().getModuleList().get(0);
+    }
+
+    /**
+     * A module that declares its submodules through {@code UseableSubmodules} (real submodules) has no
+     * {@code VirtualSubmoduleList}. The driver does not map those submodules yet, so every access to them
+     * says so instead of failing with a NullPointerException or pretending the module has none.
+     */
+    @Test
+    void submodulesDeclaredThroughUseableSubmodulesAreReportedAsUnsupported() throws IOException {
+        ProfinetModuleItem module = module("<UseableSubmodules><SubmoduleItemRef SubmoduleItemTarget=\"S1\""
+            + " AllowedInSubslots=\"1\"/></UseableSubmodules>");
+
+        for (Executable access : List.<Executable>of(module::getVirtualSubmoduleList, module::getInputDataLength,
+            module::getOutputDataLength)) {
+            UnsupportedOperationException thrown = assertThrows(UnsupportedOperationException.class, access);
+            assertEquals("GSDML module 'M1' declares its submodules through UseableSubmodules, which is not supported yet",
+                thrown.getMessage());
+        }
+    }
+
+    @Test
+    void aModuleWithoutAnySubmodulesSaysSo() throws IOException {
+        ProfinetModuleItem module = module("");
+
+        UnsupportedOperationException thrown = assertThrows(UnsupportedOperationException.class,
+            module::getInputDataLength);
+        assertEquals("GSDML module 'M1' declares no VirtualSubmoduleList", thrown.getMessage());
+    }
+
+    @Test
+    void anEmptyVirtualSubmoduleListIsNoSubmodules() throws IOException {
+        ProfinetModuleItem module = module("<VirtualSubmoduleList/><UseableSubmodules/>");
+
+        assertTrue(module.getVirtualSubmoduleList().isEmpty());
+        assertEquals(0, module.getInputDataLength());
+        assertEquals(0, module.getOutputDataLength());
     }
 
     @ParameterizedTest

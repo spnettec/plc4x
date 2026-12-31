@@ -137,6 +137,19 @@ class ValueCodecTest {
     }
 
     @Test
+    void directStringSelection_keepsExplicitEncodingForEachElement() throws Exception {
+        ResolvedAdsTag t = new ResolvedAdsTag(0, 0, 10, "STRING(4)", PlcValueType.List, 4,
+            "GBK", List.of(dim(0, 2)));
+        PlcValue values = new PlcList(List.of(new PlcSTRING("中文"), new PlcSTRING("测试")));
+        byte[] bytes = encode(t, values);
+        assertArrayEquals("中文".getBytes(Charset.forName("GBK")), Arrays.copyOfRange(bytes, 0, 4));
+        assertArrayEquals("测试".getBytes(Charset.forName("GBK")), Arrays.copyOfRange(bytes, 5, 9));
+        assertEquals(0, bytes[4]);
+        assertEquals(0, bytes[9]);
+        assertEquals(values, decode(t, bytes));
+    }
+
+    @Test
     void oneDimArrayOfInt_roundtrip() throws Exception {
         // ARRAY [1..3] OF INT — 6 bytes total, 1 dim of 3 elements lower-bound 1.
         types.put("ARR_INT3",
@@ -167,6 +180,26 @@ class ValueCodecTest {
             new PlcList(List.of(new PlcINT(-10), new PlcINT(-11), new PlcINT(-12)))
         ));
         assertEquals(full, decode(t, encode(t, full)));
+    }
+
+    /**
+     * ARRAY [0..1] OF ARR_INT3, whose element is itself an array: decoded as a list of lists, and
+     * written from the same list of lists, element after element.
+     */
+    @Test
+    void arrayOfArrays_roundtrip() throws Exception {
+        types.put("ARR_INT3",
+            array("ARR_INT3", "INT", 6, List.of(dim(1, 3))));
+        types.put("ARR_ARR",
+            array("ARR_ARR", "ARR_INT3", 12, List.of(dim(0, 2))));
+        ResolvedAdsTag t = tag("ARR_ARR", 12, PlcValueType.List, 0);
+        PlcValue v = new PlcList(List.of(
+            new PlcList(List.of(new PlcINT(1), new PlcINT(2), new PlcINT(3))),
+            new PlcList(List.of(new PlcINT(-4), new PlcINT(-5), new PlcINT(-6)))
+        ));
+        byte[] bytes = encode(t, v);
+        assertArrayEquals(new byte[]{1, 0, 2, 0, 3, 0, -4, -1, -5, -1, -6, -1}, bytes);
+        assertEquals(v, decode(t, bytes));
     }
 
     @Test

@@ -20,7 +20,8 @@
 package s7
 
 import (
-	"strconv"
+	"context"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -30,97 +31,88 @@ import (
 )
 
 type Configuration struct {
-	localRack      int32
-	localSlot      int32
-	remoteRack     int32
-	remoteSlot     int32
-	pduSize        uint16
-	maxAmqCaller   uint16
-	maxAmqCallee   uint16
-	controllerType readWriteModel.ControllerType
+	localRack  int32
+	localSlot  int32
+	remoteRack int32
+	remoteSlot int32
+	// localDeviceGroup and remoteDeviceGroup are encoded into the calling and the called TSAP.
+	localDeviceGroup  readWriteModel.DeviceGroup
+	remoteDeviceGroup readWriteModel.DeviceGroup
+	pduSize           uint16
+	maxAmqCaller      uint16
+	maxAmqCallee      uint16
+	controllerType    readWriteModel.ControllerType
+	// readTimeout bounds how long a single request waits for its response.
+	readTimeout time.Duration
 }
 
+// ParseFromOptions reads the connection options out of a parsed connection string.
+//
+// What the options are called, their types, ranges and defaults is declared in s7.options and read
+// by the generated ParseS7Options (s7_options.go). What is left here is what the specification
+// cannot say: the mapping of the controller type and the device groups to the protocol's own enums.
+//
+// The rack and slot names carry the "cotp." prefix because that is the spelling PLC4J declares (its
+// cotp transport configuration reads them under the transport's prefix) and the one every s7
+// example in the documentation uses. The unprefixed names are reported as unknown.
 func ParseFromOptions(localLog zerolog.Logger, options map[string][]string) (Configuration, error) {
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
 	reader := spiOptions.NewOptionReader(localLog, options)
 	defer reader.ReportUnknown("s7")
 
-	// The rack and slot names carry the "cotp." prefix because that is the spelling PLC4J
-	// declares (S7CotpTransportConfiguration, resolved under the COTP transport's prefix) and the
-	// one every s7 example in the documentation uses. This binding read them unprefixed, so the
-	// documented connection string silently did nothing here - the divergence the configuration
-	// parity test exists to catch. The unprefixed names are now reported as unknown.
+	parsed, err := ParseS7Options(reader)
+	if err != nil {
+		return Configuration{}, err
+	}
+	return configurationFrom(parsed)
+}
 
-	configuration := Configuration{
-		localRack:      1,
-		localSlot:      1,
-		remoteRack:     0,
-		remoteSlot:     0,
-		pduSize:        1024,
-		maxAmqCaller:   8,
-		maxAmqCallee:   8,
-		controllerType: readWriteModel.ControllerType_ANY,
+// configurationFrom turns the declared options into the configuration a connection works with.
+func configurationFrom(parsed S7Options) (Configuration, error) {
+	controllerType, ok := readWriteModel.ControllerTypeByName(string(parsed.ControllerType))
+	if !ok {
+		// Unreachable as long as s7.options and the mspec's ControllerType agree, which
+		// TestEveryDeclaredControllerTypeIsKnown checks.
+		return Configuration{}, errors.Errorf("Unknown controller type %s", parsed.ControllerType)
 	}
-	if localRackString := reader.Get("cotp.local-rack"); localRackString != "" {
-		parsedInt, err := strconv.ParseInt(localRackString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.local-rack")
-		}
-		configuration.localRack = int32(parsedInt)
+	// Unreachable failures as long as s7.options and the mspec's DeviceGroup agree, which
+	// TestEveryDeclaredDeviceGroupIsKnown checks.
+	localDeviceGroup, ok := readWriteModel.DeviceGroupByName(string(parsed.CotpLocalDeviceGroup))
+	if !ok {
+		return Configuration{}, errors.Errorf("Unknown device group %s", parsed.CotpLocalDeviceGroup)
 	}
-	if localSlotString := reader.Get("cotp.local-slot"); localSlotString != "" {
-		parsedInt, err := strconv.ParseInt(localSlotString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.local-slot")
-		}
-		configuration.localSlot = int32(parsedInt)
+	remoteDeviceGroup, ok := readWriteModel.DeviceGroupByName(string(parsed.CotpRemoteDeviceGroup))
+	if !ok {
+		return Configuration{}, errors.Errorf("Unknown device group %s", parsed.CotpRemoteDeviceGroup)
 	}
-	if remoteRackString := reader.Get("cotp.remote-rack"); remoteRackString != "" {
-		parsedInt, err := strconv.ParseInt(remoteRackString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.remote-rack")
-		}
-		configuration.remoteRack = int32(parsedInt)
-	}
-	if remoteSlotString := reader.Get("cotp.remote-slot"); remoteSlotString != "" {
-		parsedInt, err := strconv.ParseInt(remoteSlotString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.remote-slot")
-		}
-		configuration.remoteSlot = int32(parsedInt)
-	}
-	if controllerTypeString := reader.Get("controller-type"); controllerTypeString != "" {
-		controllerType, ok := readWriteModel.ControllerTypeByName(controllerTypeString)
-		if !ok {
-			return Configuration{}, errors.Errorf("Unknown controller type %s", controllerTypeString)
-		}
-		configuration.controllerType = controllerType
-	}
+	return Configuration{
+		localRack:         parsed.CotpLocalRack,
+		localSlot:         parsed.CotpLocalSlot,
+		remoteRack:        parsed.CotpRemoteRack,
+		remoteSlot:        parsed.CotpRemoteSlot,
+		localDeviceGroup:  localDeviceGroup,
+		remoteDeviceGroup: remoteDeviceGroup,
+		pduSize:           parsed.PduSize,
+		maxAmqCaller:      parsed.MaxAmqCaller,
+		maxAmqCallee:      parsed.MaxAmqCallee,
+		controllerType:    controllerType,
+		readTimeout:       parsed.ReadTimeout,
+	}, nil
+}
 
-	pduSizeString := reader.Get("pdu-size")
-	if pduSizeString != "" {
-		parsedUint, err := strconv.ParseUint(pduSizeString, 10, 16)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing pdu-size %s", pduSizeString)
-		}
-		configuration.pduSize = uint16(parsedUint)
+// withReadTimeout bounds a single request by read-timeout-ms. The codec turns the deadline of the
+// context it is handed into the lifetime of its expectation (spi/default.defaultCodec.expect), so a
+// deadline is all it takes to time a request out; a caller who brought a deadline of their own keeps
+// it, as in the modbus driver. The returned cancel function has to be called once a result has been
+// delivered: it releases the timer and tells the codec to drop the expectation if one is still
+// registered.
+func withReadTimeout(ctx context.Context, readTimeout time.Duration) (context.Context, context.CancelFunc) {
+	if readTimeout <= 0 {
+		return context.WithCancel(ctx)
 	}
-
-	if maxAmqCallerString := reader.Get("max-amq-caller"); maxAmqCallerString != "" {
-		parsedUint, err := strconv.ParseUint(maxAmqCallerString, 10, 16)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing max-amq-caller %s", maxAmqCallerString)
-		}
-		configuration.maxAmqCaller = uint16(parsedUint)
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return context.WithCancel(ctx)
 	}
-
-	if maxAmqCalleeString := reader.Get("max-amq-callee"); maxAmqCalleeString != "" {
-		parsedUint, err := strconv.ParseUint(maxAmqCalleeString, 10, 16)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing max-amq-callee %s", maxAmqCalleeString)
-		}
-		configuration.maxAmqCallee = uint16(parsedUint)
-	}
-	return configuration, nil
+	return context.WithTimeout(ctx, readTimeout)
 }

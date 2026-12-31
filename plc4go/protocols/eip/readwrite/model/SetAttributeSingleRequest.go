@@ -59,6 +59,7 @@ func NewSetAttributeSingleRequest() *_SetAttributeSingleRequest {
 		CipServiceRequestContract: NewCipServiceRequest(),
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 
@@ -206,6 +207,13 @@ func (m *_SetAttributeSingleRequest) parse(ctx context.Context, readBuffer utils
 	if pullErr := readBuffer.PullContext("SetAttributeSingleRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SetAttributeSingleRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SetAttributeSingleRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

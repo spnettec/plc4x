@@ -147,7 +147,7 @@ namespace org.apache.plc4net.test.codegen
 
             // parse: byteCount read into a local, then used as the array length
             Assert.Contains("var byteCount = readBuffer.ReadByte(\"byteCount\", 8);", code);
-            Assert.Contains("readBuffer.ReadByteArray(\"value\", (int) (byteCount) * 8)", code);
+            Assert.Contains("readBuffer.ReadByteArrayOfLength(\"value\", (long) (byteCount))", code);
             // serialize: byteCount computed from the array, not stored
             Assert.Contains("writeBuffer.WriteByte(\"byteCount\", 8, (byte) (Value.Length));", code);
             Assert.DoesNotContain("public byte ByteCount", code);
@@ -319,6 +319,67 @@ namespace org.apache.plc4net.test.codegen
         }
 
         [Fact]
+        public void A_length_array_fails_on_an_element_that_does_not_advance_the_position()
+        {
+            // An element made only of optional fields can parse without reading a byte; the
+            // length loop would then read it again and again.
+            var model = MspecModelBuilder.Build(@"
+[type E
+    [optional uint 8 value 'false']
+]
+[type T
+    [simple uint 8 len]
+    [array E items length 'len']
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
+
+            Assert.Contains("var _itemsEnd = readBuffer.GetEndPosOfLength(\"items\", (long) (len));", code);
+            Assert.Contains("while (readBuffer.GetPos() < _itemsEnd)", code);
+            Assert.Contains("var _itemsBefore = readBuffer.GetPos();", code);
+            Assert.Contains("readBuffer.EnsureAdvanced(_itemsBefore, \"items\", items.Count - 1);", code);
+        }
+
+        [Fact]
+        public void A_count_array_takes_its_count_through_the_read_buffer_check()
+        {
+            var model = MspecModelBuilder.Build(@"
+[type E
+    [simple uint 8 value]
+]
+[type T
+    [simple uint 32 n]
+    [array uint 16 words count 'n']
+    [array E items count 'n - 1']
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
+
+            // A simple element checks the count against its own width, a complex one against one bit.
+            Assert.Contains("var _wordsCnt = readBuffer.GetCount(\"words\", (long) (n), 16);", code);
+            Assert.Contains("var _itemsCnt = readBuffer.GetCount(\"items\", (long) ((n - 1)), 1);", code);
+            Assert.DoesNotContain("Cnt = (int)", code);
+        }
+
+        [Fact]
+        public void A_dataIo_list_case_takes_its_count_through_the_read_buffer_check()
+        {
+            var model = MspecModelBuilder.Build(@"
+[dataIo DataItem(uint 8 kind, uint 16 numberOfValues)
+    [typeSwitch kind
+        ['1' List
+            [array uint 16 value count 'numberOfValues']
+        ]
+    ]
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/DataItem.cs"];
+
+            Assert.Contains("var _valueCnt = readBuffer.GetCount(\"value\", (long) (numberOfValues), 16);", code);
+            Assert.Contains("for (var _i = 0; _i < _valueCnt; _i++)", code);
+        }
+
+        [Fact]
         public void A_vstring_field_uses_its_run_time_length_expression()
         {
             var model = MspecModelBuilder.Build(@"
@@ -330,7 +391,7 @@ namespace org.apache.plc4net.test.codegen
             var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
 
             Assert.Contains("public string Text { get; }", code);
-            Assert.Contains("readBuffer.ReadString(\"text\", (int) ((len * 8)), System.Text.Encoding.UTF8)", code);
+            Assert.Contains("readBuffer.ReadStringOfLength(\"text\", (long) ((len * 8)), System.Text.Encoding.UTF8)", code);
             Assert.Contains("writeBuffer.WriteString(\"text\", (int) ((Len * 8)), \"UTF8\", Text)", code);
             Assert.Contains("lengthInBits += ((Len * 8));", code);
         }
@@ -400,7 +461,7 @@ namespace org.apache.plc4net.test.codegen
             var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/Composite.cs"];
 
             Assert.DoesNotContain("NotImplementedException", code);
-            Assert.Contains("readBuffer.ReadByteArray(\"groupAddress\", (int) (2) * 8)", code);
+            Assert.Contains("readBuffer.ReadByteArrayOfLength(\"groupAddress\", (long) (2))", code);
             Assert.Contains("_map[\"groupAddress\"] = new PlcRawByteArray(groupAddress);", code);
             Assert.Contains("writeBuffer.WriteByteArray(\"groupAddress\", _value.GetValue(\"groupAddress\")!.GetRaw())", code);
             Assert.Contains("lengthInBits += ((2) * 8);", code);
@@ -639,28 +700,20 @@ namespace org.apache.plc4net.test.codegen
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                 };
-                foreach (var argument in new[] { "run", "--project", "generated.csproj", "--configuration", "Release", "--disable-build-servers", "--property:UseSharedCompilation=false", "--property:RestoreIgnoreFailedSources=true" })
+                foreach (var argument in new[] { "run", "--project", "generated.csproj", "--configuration", "Release", "--property:RestoreIgnoreFailedSources=true" })
                 {
                     start.ArgumentList.Add(argument);
                 }
-                start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
                 using var process = Process.Start(start)!;
                 var stdout = process.StandardOutput.ReadToEndAsync();
                 var stderr = process.StandardError.ReadToEndAsync();
-                // Bound process exit and both redirected streams, including pipes retained
-                // by nested build nodes after their command exits.
-                var exit = System.Threading.Tasks.Task.Run(() => process.WaitForExit(60000));
-                var completion = System.Threading.Tasks.Task.WhenAll(exit, stdout, stderr);
-                if (await System.Threading.Tasks.Task.WhenAny(completion,
-                        System.Threading.Tasks.Task.Delay(65000)) != completion || !await exit)
+                var exit = process.WaitForExitAsync();
+                if (await System.Threading.Tasks.Task.WhenAny(exit, System.Threading.Tasks.Task.Delay(60000)) != exit)
                 {
-                    if (!process.HasExited)
-                    {
-                        process.Kill(entireProcessTree: true);
-                    }
-                    Assert.Fail("Timed out running or collecting output from the generated floating-point model.");
+                    process.Kill(entireProcessTree: true);
+                    await exit;
+                    Assert.Fail("Timed out running the generated floating-point model.");
                 }
-                await completion;
                 var output = await stdout;
                 var errors = await stderr;
                 Assert.True(process.ExitCode == 0, output + errors);
@@ -763,9 +816,45 @@ namespace org.apache.plc4net.test.codegen
             var code = new CSharpGenerator(model, "demo", "demo.readwrite")
                 .Generate()["model/Packet.cs"];
 
-            Assert.Contains("readBuffer.ReadByteArray(\"payload\", (int) (length) * 8)", code);
+            Assert.Contains("readBuffer.ReadByteArrayOfLength(\"payload\", (long) (length))", code);
             Assert.DoesNotContain("new byte[]()", code);
             Assert.DoesNotContain("payload.Add", code);
+        }
+
+        [Fact]
+        public void A_validation_field_ends_the_parse_in_a_parse_exception()
+        {
+            var model = MspecModelBuilder.Build(@"
+[type T
+    [simple uint 8 count]
+    [validation 'count > 0' ""count must be positive""]
+    [array uint 8 items count 'count']
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
+
+            Assert.Contains("if (!((count > 0)))", code);
+            Assert.Contains("throw new ParseException(\"count must be positive\");", code);
+            Assert.True(code.IndexOf("throw new ParseException", System.StringComparison.Ordinal)
+                        < code.IndexOf("var items", System.StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void A_validation_field_that_should_not_fail_is_rejected_before_source_is_emitted()
+        {
+            // shouldFail=false asks an enclosing optional field to rewind, which the generated
+            // parsers cannot do.
+            var model = MspecModelBuilder.Build(@"
+[type T
+    [simple uint 8 count]
+    [validation 'count > 0' ""count must be positive"" shouldFail=false]
+]
+");
+
+            var ex = Assert.Throws<System.NotSupportedException>(
+                () => new CSharpGenerator(model, "demo", "demo.readwrite").Generate());
+
+            Assert.Contains("validation", ex.Message);
         }
 
         [Fact]
@@ -827,12 +916,11 @@ namespace org.apache.plc4net.test.codegen
                     + $"<ProjectReference Include=\"{SecurityElement.Escape(spiProject)}\" />"
                     + "</ItemGroup></Project>");
 
-                var start = new ProcessStartInfo("dotnet", "build generated.csproj --ignore-failed-sources --nologo --disable-build-servers -p:UseSharedCompilation=false")
+                var start = new ProcessStartInfo("dotnet", "build generated.csproj --ignore-failed-sources --nologo")
                 {
                     WorkingDirectory = temp,
                     UseShellExecute = false,
                 };
-                start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
                 using var process = Process.Start(start)!;
                 var exit = process.WaitForExitAsync();
                 if (await System.Threading.Tasks.Task.WhenAny(exit, System.Threading.Tasks.Task.Delay(60000)) != exit)

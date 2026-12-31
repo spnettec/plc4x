@@ -81,6 +81,7 @@ func NewInformationObjectWithTreeByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NU
 		Cp24Time2a: cp24Time2a,
 	}
 	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime)._SubType = _result
+	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -306,6 +307,13 @@ func (m *_InformationObjectWithTreeByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_
 	if pullErr := readBuffer.PullContext("InformationObjectWithTreeByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithTreeByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithTreeByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

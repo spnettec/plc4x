@@ -77,6 +77,7 @@ func NewCipWriteRequest(tag []byte, dataType CIPDataTypeCode, elementNb uint16, 
 		Data:                      data,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 
@@ -297,6 +298,13 @@ func (m *_CipWriteRequest) parse(ctx context.Context, readBuffer utils.ReadBuffe
 	if pullErr := readBuffer.PullContext("CipWriteRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CipWriteRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CipWriteRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

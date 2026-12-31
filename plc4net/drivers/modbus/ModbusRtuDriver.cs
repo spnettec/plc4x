@@ -17,6 +17,7 @@
 // under the License.
 //
 
+using System.Linq;
 using org.apache.plc4net.api.authentication;
 using org.apache.plc4net.spi.drivers;
 using org.apache.plc4net.spi.transports;
@@ -30,7 +31,7 @@ namespace org.apache.plc4net.drivers.modbus
     /// </summary>
     /// <remarks>
     /// Connection string format:
-    /// <c>modbus-rtu:serial://COM1?default-unit-identifier=1&amp;baud-rate=19200&amp;parity=Even</c>
+    /// <c>modbus-rtu:serial://COM1?default-unit-identifier=1&amp;serial.baud-rate=19200&amp;serial.parity=even</c>
     /// </remarks>
     public class ModbusRtuDriver : DriverBase
     {
@@ -38,22 +39,29 @@ namespace org.apache.plc4net.drivers.modbus
             : base(transportManager)
         {
             RegisterTransport(new SerialTransport());
+            RegisterTransport(new org.apache.plc4net.transports.udp.UdpTransport(ModbusRtuOptions.DefaultPorts["udp"]));
+            RegisterTransport(new org.apache.plc4net.transports.tcp.TlsTransport(ModbusRtuOptions.DefaultPorts["tls"]));
+            RegisterTransport(new org.apache.plc4net.transports.tcp.TcpTransport(ModbusRtuOptions.DefaultPorts["tcp"]));
         }
+
+        private static readonly string[] SupportedTransports =
+            ModbusRtuOptions.Transports.Where(transport => transport.NotHere == null).Select(transport => transport.Code).ToArray();
 
         public override string ProtocolCode => "modbus-rtu";
 
         public override string ProtocolName => "Modbus RTU (Serial)";
 
-        public override string DefaultTransportCode => "serial";
+        public override string DefaultTransportCode => ModbusRtuOptions.DefaultTransport;
 
-        protected override string[] SupportedTransportCodes => new[] { "serial" };
+        // The transports modbus.options declares and plc4net has.
+        protected override string[] SupportedTransportCodes => SupportedTransports;
 
         protected override ConnectionBase CreateConnection(
             ConnectionString connectionString,
             ITransportInstance transportInstance,
             IPlcAuthentication? authentication)
         {
-            var connection = new ModbusRtuConnection(connectionString, transportInstance);
+            var connection = new ModbusRtuConnection(connectionString, transportInstance, Logger);
             connection.Authentication = authentication;
             return connection;
         }

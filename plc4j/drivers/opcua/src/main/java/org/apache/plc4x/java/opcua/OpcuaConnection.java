@@ -18,7 +18,7 @@
  */
 package org.apache.plc4x.java.opcua;
 
-import static org.apache.plc4x.java.opcua.context.SecureChannel.getX509Certificate;
+import static org.apache.plc4x.java.opcua.context.SecureChannel.getX509CertificateChain;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -40,6 +40,7 @@ import org.apache.plc4x.java.api.model.PlcConsumerRegistration;
 import org.apache.plc4x.java.api.model.PlcQuery;
 import org.apache.plc4x.java.api.model.PlcSubscriptionHandle;
 import org.apache.plc4x.java.api.model.PlcTag;
+import org.apache.plc4x.java.api.types.ConnectionStateChangeType;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
 import org.apache.plc4x.java.api.types.PlcSubscriptionType;
 import org.apache.plc4x.java.api.types.PlcValueType;
@@ -49,6 +50,7 @@ import org.apache.plc4x.java.opcua.context.Conversation;
 import org.apache.plc4x.java.opcua.context.OpcuaDriverContext;
 import org.apache.plc4x.java.opcua.context.OpcuaWire;
 import org.apache.plc4x.java.opcua.context.SecureChannel;
+import org.apache.plc4x.java.opcua.protocol.OpcuaPublishPool;
 import org.apache.plc4x.java.opcua.protocol.OpcuaSubscriptionHandle;
 import org.apache.plc4x.java.opcua.protocol.chunk.PayloadConverter;
 import org.apache.plc4x.java.opcua.readwrite.*;
@@ -121,6 +123,8 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
     private OpcuaMessageCodec messageCodec;
     private SecureChannel channel;
     private Conversation conversation;
+    /** The session's publish requests, shared by all its subscriptions. */
+    private OpcuaPublishPool publishPool;
     private volatile boolean connected = false;
 
     // Phase 3: per-session cache of server-resolved node attributes (data type, array shape,
@@ -186,6 +190,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         });
 
         this.conversation = new Conversation(this, driverContext, configuration);
+        this.publishPool = new OpcuaPublishPool(conversation, subscriptions::get);
         this.channel = new SecureChannel(conversation, driverContext, configuration, resolveAuthentication());
 
         try {
@@ -212,22 +217,22 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
                     throw new PlcConnectionException(String.format(
                         "Cannot establish a %s channel: the server's certificate is not known in "
                             + "advance, so the connection would fall back to an unprotected channel. "
-                            + "Name the certificate with 'server-certificate-file' or a trust store "
-                            + "with 'tls.trust-store', or set 'discovery=false' if the endpoint "
-                            + "needs no discovery, or ask for 'security-policy=NONE' to accept an "
-                            + "unprotected channel.",
+                            + "Name the certificate with 'server-certificate-file' (a trust store "
+                            + "or 'discovery=false' alone does not name it), or ask for "
+                            + "'security-policy=NONE' to accept an unprotected channel.",
                         configuration.getSecurityPolicy()));
                 }
 
-                X509Certificate discovered =
-                    getX509Certificate(endpoint.getServerCertificate().getStringValue());
+                List<X509Certificate> discoveredChain =
+                    getX509CertificateChain(endpoint.getServerCertificate().getStringValue());
                 try {
-                    driverContext.getCertificateVerifier().checkCertificateTrusted(discovered);
+                    driverContext.getCertificateVerifier().checkCertificateChainTrusted(
+                        discoveredChain, driverContext.getHost());
                 } catch (CertificateException e) {
                     throw new PlcConnectionException(
                         "The certificate the server presented during discovery is not trusted", e);
                 }
-                configuration.setServerCertificate(discovered);
+                configuration.setServerCertificate(discoveredChain.get(0));
                 // onDiscover() already performed Hello + OpenSecureChannel on this TCP
                 // connection, so the secure channel is open. Reuse it and only establish the
                 // session — a second Hello on the same connection would stall (Hello is a
@@ -241,6 +246,27 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         } catch (Exception e) {
             throw new PlcConnectionException("Failed to establish OPC UA connection", e);
         }
+        fireConnectionStateChanged(ConnectionStateChangeType.CONNECTED, null);
+    }
+
+    /**
+     * The transport is gone, and with it the secure channel the session and its subscriptions ran
+     * on: the subscriptions stop publishing, and the listeners added with
+     * {@link #addEventListener} learn that the connection is lost, so that an application can open
+     * a new connection (this one cannot connect again) and subscribe again (GH-1031).
+     */
+    @Override
+    protected void onTransportDisconnected(Throwable cause) {
+        super.onTransportDisconnected(cause);
+        if (!connected) {
+            // Closed by close(), or lost before the connection was established: nothing was lost.
+            return;
+        }
+        connected = false;
+        subscriptions.values().forEach(OpcuaSubscriptionHandle::onConnectionLost);
+        subscriptions.clear();
+        fireConnectionStateChanged(ConnectionStateChangeType.CONNECTION_LOST,
+            cause != null ? cause.getMessage() : "Connection closed by remote");
     }
 
     private PlcAuthentication resolveAuthentication() {
@@ -1225,11 +1251,26 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
     }
 
     /**
+     * How many batches of references in a row may come back empty while a browse follows the
+     * continuation points of a node. A batch without references makes no progress, and a server
+     * answering every BrowseNext with an empty batch and a new continuation point never ends. A
+     * server paging through a node's references before filtering them may legitimately send a few
+     * empty batches, hence more than one.
+     */
+    static final int MAX_EMPTY_BROWSE_BATCHES = 16;
+
+    /**
      * Issues a single Browse (or BrowseNext when {@code continuationPoint} is set) and follows
      * continuation points until the server has returned all references of the node.
      */
+    CompletableFuture<List<ReferenceDescription>> browseReferences(NodeId nodeId, PascalByteString continuationPoint,
+                                                                   List<ReferenceDescription> accumulator) {
+        return browseReferences(nodeId, continuationPoint, accumulator, 0);
+    }
+
     private CompletableFuture<List<ReferenceDescription>> browseReferences(NodeId nodeId, PascalByteString continuationPoint,
-                                                                           List<ReferenceDescription> accumulator) {
+                                                                           List<ReferenceDescription> accumulator,
+                                                                           int emptyBatches) {
         CompletableFuture<BrowseResult> resultFuture;
         if (continuationPoint == null) {
             BrowseDescription description = new BrowseDescription(
@@ -1258,23 +1299,55 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         }
         int maxReferences = configuration.getBrowseMaxReferencesPerNode();
         return resultFuture.thenCompose(result -> {
-            if (result.getReferences() != null) {
+            boolean empty = result.getReferences() == null || result.getReferences().isEmpty();
+            if (!empty) {
                 accumulator.addAll(result.getReferences());
             }
             PascalByteString nextContinuationPoint = result.getContinuationPoint();
+            boolean more = nextContinuationPoint != null && nextContinuationPoint.getStringLength() > 0;
             // Each batch hands back a continuation point for the next one, and following them is
             // the only way to see every reference. Nothing in that says the server ever stops, so
             // the driver stops instead, with what it has.
             if (maxReferences > 0 && accumulator.size() >= maxReferences) {
                 LOGGER.warn("Stopped collecting references for a node at {}, the configured "
                     + "browse-max-references-per-node", maxReferences);
+                if (more) {
+                    releaseContinuationPoint(nextContinuationPoint);
+                }
                 return CompletableFuture.completedFuture(accumulator);
             }
-            if (nextContinuationPoint != null && nextContinuationPoint.getStringLength() > 0) {
-                return browseReferences(nodeId, nextContinuationPoint, accumulator);
+            int emptyInARow = empty ? emptyBatches + 1 : 0;
+            if (more && emptyInARow >= MAX_EMPTY_BROWSE_BATCHES) {
+                LOGGER.warn("Stopped collecting references for a node after {} batches in a row without "
+                    + "references, listing the {} found; the node may have more", emptyInARow, accumulator.size());
+                releaseContinuationPoint(nextContinuationPoint);
+                return CompletableFuture.completedFuture(accumulator);
+            }
+            if (more) {
+                return browseReferences(nodeId, nextContinuationPoint, accumulator, emptyInARow);
             }
             return CompletableFuture.completedFuture(accumulator);
         });
+    }
+
+    /**
+     * Tells the server a continuation point will not be followed, so it can free what it holds
+     * for it; servers keep only a few per session. The answer changes nothing, so it is not
+     * waited for.
+     */
+    private void releaseContinuationPoint(PascalByteString continuationPoint) {
+        try {
+            BrowseNextRequest release = new BrowseNextRequest(conversation.createRequestHeader(), true,
+                Collections.singletonList(continuationPoint));
+            conversation.submit(release, BrowseNextResponse.class).whenComplete((response, error) -> {
+                if (error != null) {
+                    LOGGER.debug("Releasing a browse continuation point failed", error);
+                }
+            });
+        } catch (RuntimeException e) {
+            // The browse keeps what it found either way.
+            LOGGER.debug("Releasing a browse continuation point failed", e);
+        }
     }
 
     private PlcBrowseItem buildBrowseItem(ReferenceDescription reference, String address,
@@ -1442,7 +1515,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
      * address, stores each resolved {@link NodeAttributes} in {@link #nodeTypeCache} and returns
      * them keyed by address.
      */
-    private CompletableFuture<Map<String, NodeAttributes>> readNodeAttributes(List<String> addresses) {
+    CompletableFuture<Map<String, NodeAttributes>> readNodeAttributes(List<String> addresses) {
         List<ReadValueId> readValueIds = new ArrayList<>(addresses.size() * BROWSE_ATTRIBUTES.length);
         for (String address : addresses) {
             NodeId nodeId = generateNodeId(OpcuaTag.of(address));
@@ -1459,7 +1532,16 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
             Map<String, NodeAttributes> fresh = new LinkedHashMap<>();
             for (int i = 0; i < addresses.size(); i++) {
                 String address = addresses.get(i);
-                NodeAttributes attributes = attributesFrom(results, i * BROWSE_ATTRIBUTES.length);
+                NodeAttributes attributes;
+                try {
+                    attributes = attributesFrom(address, results, i * BROWSE_ATTRIBUTES.length);
+                } catch (PlcRuntimeException e) {
+                    // That node goes without resolved attributes (a browse lists it with the
+                    // NodeClass defaults, a write infers the type from the value); the others in
+                    // the same read keep theirs.
+                    LOGGER.warn("Ignoring the attributes the server reported for a node: {}", e.getMessage());
+                    continue;
+                }
                 nodeTypeCache.put(address, attributes);
                 fresh.put(address, attributes);
             }
@@ -1472,7 +1554,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
      * ValueRank, ArrayDimensions, AccessLevel — in {@link #BROWSE_ATTRIBUTES} order) starting at
      * {@code offset} in a Read response.
      */
-    private static NodeAttributes attributesFrom(List<DataValue> results, int offset) {
+    private static NodeAttributes attributesFrom(String address, List<DataValue> results, int offset) {
         DataValue dataTypeValue = results.get(offset);
         DataValue valueRankValue = results.get(offset + 1);
         DataValue arrayDimensionsValue = results.get(offset + 2);
@@ -1488,7 +1570,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         return new NodeAttributes(
             concreteDataType(dataTypeNodeId),
             isUnsignedAbstract(dataTypeNodeId),
-            arrayInfoOf(valueRankValue, arrayDimensionsValue),
+            arrayInfoOf(address, valueRankValue, arrayDimensionsValue),
             readable, writable);
     }
 
@@ -1540,27 +1622,44 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
     }
 
     /**
+     * The most dimensions an array node may have. OPC UA sets no maximum, but the ValueRank is a
+     * 32-bit number of dimensions read from the server, and one entry is built per dimension.
+     */
+    static final int MAX_ARRAY_DIMENSIONS = 64;
+
+    /**
      * Builds the array shape from the ValueRank and ArrayDimensions attributes. ValueRank &lt; 0
      * (-1 scalar, -2 any, -3 scalar-or-one-dim) yields no array info; ValueRank &gt;= 0 marks an
      * array, its per-dimension sizes taken from ArrayDimensions when the server supplies them.
+     * A node with more than {@link #MAX_ARRAY_DIMENSIONS} dimensions, or a dimension larger than
+     * a Java array can index, is refused: its shape cannot be represented, so the node gets no
+     * resolved attributes.
      */
-    private static List<ArrayInfo> arrayInfoOf(DataValue valueRankValue, DataValue arrayDimensionsValue) {
+    private static List<ArrayInfo> arrayInfoOf(String address, DataValue valueRankValue, DataValue arrayDimensionsValue) {
         Integer valueRank = int32Value(valueRankValue);
         if (valueRank == null || valueRank < 0) {
             return Collections.emptyList();
         }
         List<Long> dimensions = uint32Values(arrayDimensionsValue);
+        int rank = (dimensions != null && !dimensions.isEmpty()) ? dimensions.size() : valueRank;
+        if (rank > MAX_ARRAY_DIMENSIONS) {
+            throw new PlcRuntimeException(String.format("Node %s has %d array dimensions, more than "
+                + "the %d this driver supports", address, rank, MAX_ARRAY_DIMENSIONS));
+        }
         List<ArrayInfo> arrayInfo = new ArrayList<>();
         if (dimensions != null && !dimensions.isEmpty()) {
             for (Long dimension : dimensions) {
+                if (dimension != null && dimension > Integer.MAX_VALUE) {
+                    throw new PlcRuntimeException(String.format("Node %s has an array dimension of "
+                        + "%d, more than an array can hold", address, dimension));
+                }
                 // A dimension of 0 means "unknown size" per the spec — represent it as an empty range.
                 int upper = (dimension == null || dimension <= 0) ? -1 : (int) (dimension - 1);
                 arrayInfo.add(new DefaultArrayInfo(0, upper));
             }
         } else {
             // We know the rank but not the sizes (ValueRank 0 => one-or-more dimensions).
-            int rank = Math.max(valueRank, 1);
-            for (int i = 0; i < rank; i++) {
+            for (int i = 0; i < Math.max(rank, 1); i++) {
                 arrayInfo.add(new DefaultArrayInfo(0, -1));
             }
         }
@@ -2488,8 +2587,8 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
                 // (the publish request cadence and its timeouts) has to follow the revised value,
                 // not what we asked for.
                 long revisedCycleTime = revisedPublishingInterval(response, cycleTime);
-                OpcuaSubscriptionHandle handle = new OpcuaSubscriptionHandle(this,
-                    conversation, subscriptionRequest, subscriptionId, cycleTime, revisedCycleTime, queueSize);
+                OpcuaSubscriptionHandle handle = new OpcuaSubscriptionHandle(this, conversation, publishPool,
+                    subscriptionRequest, subscriptionId, cycleTime, revisedCycleTime, queueSize);
                 if (subscriptionRequest.getConsumer() != null) {
                     handle.register(subscriptionRequest.getConsumer());
                 }
@@ -2518,21 +2617,36 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
             });
     }
 
+    /** The longest publishing interval the client follows; publish timeouts are ten of them. */
+    static final long MAX_PUBLISHING_INTERVAL_MS = 3_600_000L;
+
     /**
-     * The publishing interval the server actually granted, in milliseconds. Servers are free to
-     * revise the interval we requested (typically upwards, to their smallest supported rate).
-     * Falls back to the requested value if the server reports something unusable.
+     * The shortest publishing interval a server can make the client follow, unless the client
+     * asked for a shorter one itself. Publish requests of all subscriptions share one scheduler.
      */
-    private static long revisedPublishingInterval(CreateSubscriptionResponse response, long requestedCycleTime) {
+    static final long MIN_REVISED_PUBLISHING_INTERVAL_MS = 50L;
+
+    /**
+     * The interval publish requests are sent at, in milliseconds: the one the server granted.
+     * Servers are free to revise the interval we requested, upwards to their smallest supported
+     * rate or downwards to their largest. A revision is followed down to
+     * {@link #MIN_REVISED_PUBLISHING_INTERVAL_MS} (or the requested interval, if that is shorter),
+     * so the server cannot make the client send publish requests at any rate it likes, and capped
+     * at {@link #MAX_PUBLISHING_INTERVAL_MS}. The requested value is kept when the server reports
+     * something unusable. Never below 1 ms, which a schedule needs.
+     */
+    static long revisedPublishingInterval(CreateSubscriptionResponse response, long requestedCycleTime) {
         double revised = response.getRevisedPublishingInterval();
-        if (revised <= 0) {
-            return requestedCycleTime;
+        long effective = requestedCycleTime;
+        if (Double.isFinite(revised) && revised > 0) {
+            long revisedMillis = Math.min(Math.round(revised), MAX_PUBLISHING_INTERVAL_MS);
+            effective = Math.max(revisedMillis, Math.min(requestedCycleTime, MIN_REVISED_PUBLISHING_INTERVAL_MS));
+            if (revisedMillis != requestedCycleTime) {
+                LOGGER.debug("Server revised the publishing interval from {}ms to {}ms, publishing every {}ms",
+                    requestedCycleTime, revisedMillis, effective);
+            }
         }
-        long revisedMillis = Math.round(revised);
-        if (revisedMillis != requestedCycleTime) {
-            LOGGER.debug("Server revised the publishing interval from {}ms to {}ms", requestedCycleTime, revisedMillis);
-        }
-        return revisedMillis;
+        return Math.max(effective, 1L);
     }
 
     private CompletableFuture<CreateSubscriptionResponse> onSubscribeCreateSubscription(long cycleTime) {

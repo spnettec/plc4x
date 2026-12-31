@@ -44,9 +44,8 @@ public class ProfinetSystemDefinedSubmoduleList {
             switch (property.name()) {
                 case "InterfaceSubmoduleItem" -> result.interfaceSubmodules = property.unwrappedList(ProfinetInterfaceSubmoduleItem::fromXml);
                 case "PortSubmoduleItem" -> result.portSubmodules = property.unwrappedList(ProfinetPortSubmoduleItem::fromXml);
-                // Keep rejecting scalar text where an object is required.
                 default -> {
-                    // The fork's Jackson 3 mapping tolerates vendor extension properties.
+                    // Not used by the driver.
                 }
             }
         }

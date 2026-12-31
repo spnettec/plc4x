@@ -43,10 +43,12 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
         {
             var byteCount = readBuffer.ReadByte("byteCount", 8);
             var items = new System.Collections.Generic.List<ModbusPDUReadFileRecordResponseItem>();
-            var _itemsEnd = readBuffer.GetPos() + (int) (byteCount) * 8;
+            var _itemsEnd = readBuffer.GetEndPosOfLength("items", (long) (byteCount));
             while (readBuffer.GetPos() < _itemsEnd)
             {
+                var _itemsBefore = readBuffer.GetPos();
                 items.Add(ModbusPDUReadFileRecordResponseItem.StaticParse(readBuffer));
+                readBuffer.EnsureAdvanced(_itemsBefore, "items", items.Count - 1);
             }
             return new ModbusPDUReadFileRecordResponse(items);
         }

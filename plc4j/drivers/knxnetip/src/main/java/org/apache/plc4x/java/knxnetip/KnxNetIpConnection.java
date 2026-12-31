@@ -61,6 +61,7 @@ import org.apache.plc4x.java.knxnetip.readwrite.CEMIPriority;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionRequest;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionRequestInformationTunnelConnection;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponse;
+import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponseDataBlock;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponseDataBlockTunnelConnection;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionStateRequest;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionStateResponse;
@@ -123,7 +124,10 @@ import org.apache.plc4x.java.utils.auditlog.api.AuditLogEventType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -133,6 +137,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -221,20 +226,35 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
                               AuditLog auditLog) {
         super(configuration, transportInstance, auditLog);
         loadEtsModel(configuration);
-        tunnelConnectionType = KnxLayer.valueOf("TUNNEL_" + configuration.getConnectionType());
+        tunnelConnectionType = tunnelConnectionTypeOf(configuration.getConnectionType());
+    }
+
+    /**
+     * The tunnel layer the {@code connection-type} option names: {@code LINK_LAYER}, {@code RAW} or
+     * {@code BUSMONITOR}, in any case, as plc4go reads it.
+     */
+    static KnxLayer tunnelConnectionTypeOf(String connectionType) {
+        return switch (connectionType == null ? "" : connectionType.toUpperCase(Locale.ROOT)) {
+            case "LINK_LAYER" -> KnxLayer.TUNNEL_LINK_LAYER;
+            case "RAW" -> KnxLayer.TUNNEL_RAW;
+            case "BUSMONITOR" -> KnxLayer.TUNNEL_BUSMONITOR;
+            default -> throw new PlcRuntimeException(
+                "connection-type must be one of LINK_LAYER, RAW, BUSMONITOR. Was " + connectionType);
+        };
     }
 
     private void loadEtsModel(KnxNetIpConfiguration configuration) {
-        if (configuration.knxprojFile == null) {
-            this.groupAddressType = (byte) configuration.groupAddressNumLevels;
+        File knxprojFile = configuration.getKnxprojFilePath();
+        if (knxprojFile == null) {
+            this.groupAddressType = (byte) configuration.getGroupAddressNumLevels();
             return;
         }
-        if (!configuration.knxprojFile.exists() || !configuration.knxprojFile.isFile()) {
+        if (!knxprojFile.exists() || !knxprojFile.isFile()) {
             throw new PlcRuntimeException(String.format(
                 "File specified with 'knxproj-file-path' does not exist or is not a file: '%s'",
-                configuration.knxprojFile));
+                knxprojFile));
         }
-        this.etsModel = new EtsParser().parse(configuration.knxprojFile, configuration.knxprojPassword);
+        this.etsModel = new EtsParser().parse(knxprojFile, configuration.getKnxprojPassword());
         this.groupAddressType = etsModel.getGroupAddressType();
     }
 
@@ -277,10 +297,11 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
         // The UDP transport exposes its bound local socket address via the
         // TransportInstance — that's the endpoint the gateway will use as
         // the data endpoint for replies, so we need to give it back to the
-        // gateway in the HPAI fields.
-        InetSocketAddress localAddress = resolveLocalAddress();
-        this.localIPAddress = new IPAddress(localAddress.getAddress().getAddress());
-        this.localPort = localAddress.getPort();
+        // gateway in the HPAI fields. In NAT mode they name 0.0.0.0:0 instead.
+        boolean natMode = getConfiguration().isNatMode();
+        InetSocketAddress clientEndpoint = clientEndpoint(natMode, natMode ? null : resolveLocalAddress());
+        this.localIPAddress = new IPAddress(clientEndpoint.getAddress().getAddress());
+        this.localPort = clientEndpoint.getPort();
 
         try {
             doHandshake().get(getConfiguration().getRequestTimeout() * 3L, TimeUnit.MILLISECONDS);
@@ -302,6 +323,24 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
                     gatewayName, communicationChannelId));
         }
         fireConnectionStateChanged(ConnectionStateChangeType.CONNECTED, null);
+    }
+
+    /**
+     * The endpoint the client names in the HPAI fields of its search, connect, connection-state and disconnect
+     * requests. In NAT mode (KNXnet/IP core, NAT mode of the HPAI) that is 0.0.0.0:0, which tells the gateway to
+     * answer to the address and port a request came from, as a client behind a NAT router needs; else it is the
+     * local address of the UDP socket.
+     */
+    static InetSocketAddress clientEndpoint(boolean natMode, InetSocketAddress localAddress) {
+        if (!natMode) {
+            return localAddress;
+        }
+        try {
+            return new InetSocketAddress(InetAddress.getByAddress(new byte[4]), 0);
+        } catch (UnknownHostException e) {
+            // Only thrown for an address of the wrong length.
+            throw new IllegalStateException(e);
+        }
     }
 
     private InetSocketAddress resolveLocalAddress() throws PlcConnectionException {
@@ -355,13 +394,29 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
                 "Connection to KNXnet/IP gateway '%s' refused with status %s",
                 gatewayName, connectionResponse.getStatus()));
         }
+        // The gateway has allocated the channel: keep its id before anything can fail, so the
+        // close() that follows a failed handshake sends the DisconnectRequest that releases it.
         this.communicationChannelId = connectionResponse.getCommunicationChannelId();
-        ConnectionResponseDataBlockTunnelConnection tunnelBlock =
-            (ConnectionResponseDataBlockTunnelConnection) connectionResponse.getConnectionResponseDataBlock();
+        ConnectionResponseDataBlockTunnelConnection tunnelBlock = tunnelConnectionBlockOf(connectionResponse, gatewayName);
         this.clientKnxAddress = tunnelBlock.getKnxAddress();
         LOGGER.info("Connected to KNXnet/IP Gateway '{}', assigned client KNX address '{}.{}.{}' (channel {})",
             gatewayName, clientKnxAddress.getMainGroup(), clientKnxAddress.getMiddleGroup(),
             clientKnxAddress.getSubGroup(), communicationChannelId);
+    }
+
+    /**
+     * Returns the tunnel connection data block of a successful connection response, or fails with a
+     * {@link PlcRuntimeException} when the gateway answered with another kind of data block or none.
+     */
+    static ConnectionResponseDataBlockTunnelConnection tunnelConnectionBlockOf(ConnectionResponse connectionResponse,
+                                                                                String gatewayName) {
+        ConnectionResponseDataBlock dataBlock = connectionResponse.getConnectionResponseDataBlock();
+        if (dataBlock instanceof ConnectionResponseDataBlockTunnelConnection tunnelBlock) {
+            return tunnelBlock;
+        }
+        throw new PlcRuntimeException(String.format(
+            "KNXnet/IP gateway '%s' answered the tunnel connection request with %s instead of a tunnel connection",
+            gatewayName, dataBlock == null ? "no connection data block" : dataBlock.getClass().getSimpleName()));
     }
 
     private <T> CompletableFuture<T> sendMessage(KnxNetIpMessage message, CompletableFuture<T> waiting) {
@@ -982,7 +1037,7 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
         if (dptId == null) {
             return null;
         }
-        String body = dptId.toUpperCase().startsWith("DPT") ? dptId.substring(3) : dptId;
+        String body = dptId.toUpperCase(Locale.ROOT).startsWith("DPT") ? dptId.substring(3) : dptId;
         int dot = body.indexOf('.');
         int mainNum;
         Integer subNum = null;

@@ -67,17 +67,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/apache/plc4x/plc4go/internal/abeth"
-	adsModel "github.com/apache/plc4x/plc4go/internal/ads/model"
+	"github.com/apache/plc4x/plc4go/internal/ads"
 	"github.com/apache/plc4x/plc4go/internal/bacnetip"
 	"github.com/apache/plc4x/plc4go/internal/cbus"
 	"github.com/apache/plc4x/plc4go/internal/eip"
 	"github.com/apache/plc4x/plc4go/internal/firmata"
 	"github.com/apache/plc4x/plc4go/internal/iec608705104"
+	"github.com/apache/plc4x/plc4go/internal/knxnetip"
 	"github.com/apache/plc4x/plc4go/internal/modbus"
 	"github.com/apache/plc4x/plc4go/internal/opcua"
 	"github.com/apache/plc4x/plc4go/internal/s7"
 	"github.com/apache/plc4x/plc4go/internal/slmp"
 	"github.com/apache/plc4x/plc4go/internal/umas"
+	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
 // plc4jDrivers is PLC4J's driver tree, from this package. Both bindings live in one repository, so
@@ -105,6 +107,11 @@ var complexConfigurationParameter = regexp.MustCompile(
 // connection string - which is the spelling PLC4Go's s7 driver reads, and the one the
 // documentation uses. Without this the prefixed names would be reported as gaps that are not real.
 var transportPackage = regexp.MustCompile(`import org\.apache\.plc4x\.java\.transport\.([a-zA-Z0-9]+)\.config\.`)
+
+// generatedTransport recovers the transport of a transport configuration generated from an options
+// specification, which says it in its Javadoc ("The cotp transport of {@code s7}."). It may extend a
+// hand-written class of its own package (S7's derives the TSAPs), and then imports no transport.
+var generatedTransport = regexp.MustCompile(`\* The ([a-z0-9-]+) transport of \{@code `)
 
 // canaryOption is a name no driver can read. Probing it first proves the driver reports what it
 // did not read; without that, "nothing was reported" would not distinguish a driver that reads
@@ -138,7 +145,7 @@ var comparedDrivers = map[string]comparedDriver{
 		notReadHere: map[string]string{},
 	},
 	"ads": {
-		parse:       wrap(adsModel.ParseFromOptions),
+		parse:       adsParse,
 		notReadHere: map[string]string{},
 	},
 	"bacnet": {
@@ -149,16 +156,12 @@ var comparedDrivers = map[string]comparedDriver{
 		},
 	},
 	"c-bus": {
-		parse: wrap(cbus.ParseFromOptions),
-		notReadHere: map[string]string{
-			"srchk": "honoured here but reported anyway - the driver title-cases the supplied keys and then consumes only the title-cased copy, so the lower-case spelling plc4j declares is applied AND warned about. A plc4go reporting bug rather than a vocabulary gap; fixing it removes this entry",
-		},
+		parse:       wrap(cbus.ParseFromOptions),
+		notReadHere: map[string]string{},
 	},
 	"eip": {
-		parse: wrap(eip.ParseFromOptions),
-		notReadHere: map[string]string{
-			"request-timeout-ms": "plc4go's eip connection has no configurable request timeout to bind it to",
-		},
+		parse:       wrap(eip.ParseFromOptions),
+		notReadHere: map[string]string{},
 	},
 	"firmata": {
 		parse:       wrap(firmata.ParseFromOptions),
@@ -167,6 +170,13 @@ var comparedDrivers = map[string]comparedDriver{
 	"iec-60870": {
 		parse:       wrap(iec608705104.ParseFromOptions),
 		notReadHere: map[string]string{},
+	},
+	"knxnetip": {
+		parse: wrap(knxnetip.ParseFromOptions),
+		notReadHere: map[string]string{
+			"knxproj-file-path": "plc4go cannot read ETS project files",
+			"knxproj-password":  "plc4go cannot read ETS project files",
+		},
 	},
 	"modbus": {
 		parse:       wrap(modbus.ParseFromOptions),
@@ -179,29 +189,19 @@ var comparedDrivers = map[string]comparedDriver{
 			"protocol-code":    "not a device setting: plc4j lets the string restate the protocol code it was parsed from; plc4go takes it from the URL",
 			"transport-code":   "not a device setting: as protocol-code, for the transport",
 			"transport-config": "not a device setting: as protocol-code, for the transport's own configuration string",
-			// Certificate handling. plc4go's secure channel verifies no server certificate, which
-			// is why AllowUnverifiedSecurityPolicies exists; everything a trust store would feed
-			// has nothing to feed.
-			"message-security":         "plc4go derives the message security mode from whether the policy encrypts (SignAndEncrypt or None) and cannot be told a different one",
-			"tls.trust-store":          "plc4go's opcua does not verify server certificates, so it has no trust store",
-			"tls.trust-store-type":     "no trust store here, so no type for one",
-			"tls.trust-store-password": "no trust store here, so no password for one",
-			"tls.verify":               "plc4go's opcua does not verify server certificates at all; the opt-in it does have is allow-unverified-security-policies",
-			"server-certificate-file":  "same: nothing here reads a server certificate to check against",
-			"tls.keystore-type":        "plc4go reads a PEM key store only, so there is no type to choose",
-			"generated-key-size":       "plc4go's generated client key is a fixed 4096-bit RSA key (CertificateGenerator.go)",
+			// Certificate handling.
+			"tls.trust-store-password": "plc4go reads a trust store of PEM or DER certificates (tls.trust-store-type pem or der), which has no password",
+			"tls.keystore-type":        "plc4go reads a PEM key store (certificates and an unencrypted key) only, so there is no type to choose",
+			"generated-key-size":       "plc4go's generated client key is a fixed 2048-bit RSA key (CertificateGenerator.go)",
 			// Features plc4go's opcua does not have.
-			"allow-insecure-credentials":     "plc4go has no guard against sending credentials over an unsecured channel, so there is nothing to allow",
 			"browse-max-references-per-node": "plc4go's opcua has no browser",
 			"browse-max-total-nodes":         "plc4go's opcua has no browser",
 			"browse-max-depth":               "plc4go's opcua has no browser",
 			"subscription-queue-size":        "plc4go's opcua subscriber does not set a server-side queue depth",
 			// Timings plc4go fixes rather than configures.
-			"channel-lifetime-ms":     "plc4go's secure channel uses DEFAULT_CONNECTION_LIFETIME and whatever the server revises it to",
-			"min-channel-lifetime-ms": "no configurable lifetime here, so no floor to put under it",
-			"session-timeout-ms":      "plc4go's session timeout is not configurable",
-			"handshake-timeout-ms":    "plc4go does not bound the open-channel/create-session/close steps separately",
-			"request-timeout-ms":      "plc4go's opcua read/write/subscribe calls have no configurable timeout",
+			"session-timeout-ms":   "plc4go's session timeout is not configurable",
+			"handshake-timeout-ms": "plc4go does not bound the open-channel/create-session/close steps separately",
+			"request-timeout-ms":   "plc4go's opcua read/write/subscribe calls have no configurable timeout",
 			// Endpoint overrides for a server that advertises something other than the address it
 			// was reached on.
 			"endpoint-host": "plc4go builds the endpoint from the connection URL and cannot be told a different host",
@@ -216,12 +216,9 @@ var comparedDrivers = map[string]comparedDriver{
 	"s7": {
 		parse: wrap(s7.ParseFromOptions),
 		notReadHere: map[string]string{
-			"cotp.local-device-group":  "plc4go hardcodes OTHERS when it encodes the calling TSAP (DriverContext.go)",
-			"cotp.remote-device-group": "plc4go hardcodes PG_OR_PC when it encodes the called TSAP (DriverContext.go)",
 			"ha-heartbeat-interval-ms": "plc4go's s7 has no S7H dual-path, so there is no heartbeat to pace",
 			"ha-failover-timeout-ms":   "plc4go's s7 has no S7H dual-path, so there is nothing to fail over to",
-			"read-timeout-ms":          "plc4go's s7 has no configurable per-exchange timeout",
-			"gap":                      "plc4j controls adjacent DB-tag block merging; plc4go batches the original variable items without that optimizer",
+			"gap": "YOFC Java S7 block-read optimizer only; plc4go batches original variable items",
 		},
 	},
 	"slmp": {
@@ -229,10 +226,8 @@ var comparedDrivers = map[string]comparedDriver{
 		notReadHere: map[string]string{},
 	},
 	"umas": {
-		parse: wrap(umas.ParseFromOptions),
-		notReadHere: map[string]string{
-			"browser-generate-array-nodes": "plc4go's umas browser always reports an array as one tag carrying ArrayInfo and never generates a node per element, so there is nothing to switch off",
-		},
+		parse:       wrap(umas.ParseFromOptions),
+		notReadHere: map[string]string{},
 	},
 }
 
@@ -240,7 +235,6 @@ var comparedDrivers = map[string]comparedDriver{
 // reason. Being listed here says the comparison cannot be made - not that the two agree - so the
 // reasons say which of the two it is.
 var notCompared = map[string]string{
-	"knxnetip":      "plc4go's knxnetip driver has no connection-option parsing at all, so it reads none of the five options plc4j declares",
 	"can":           "no plc4go driver",
 	"canopen":       "no plc4go driver",
 	"ctrlx":         "no plc4go driver",
@@ -248,7 +242,7 @@ var notCompared = map[string]string{
 	"plc4x":         "no plc4go driver",
 	"profinet":      "no plc4go driver",
 	"profinet-ng":   "no plc4go driver",
-	"simulated":     "plc4j's file and data options select H2 MVStore persistence; plc4go stores simulated device state in memory",
+	"simulated": "plc4j file and data options select H2 MVStore persistence; plc4go stores simulated device state in memory",
 }
 
 func wrap[T any](parse func(zerolog.Logger, map[string][]string) (T, error)) parseOptions {
@@ -269,6 +263,23 @@ func parseReporting(t *testing.T, parse parseOptions, options map[string][]strin
 
 func modbusParse(log zerolog.Logger, options map[string][]string) error {
 	_, err := modbus.ParseFromOptions(log, options)
+	return err
+}
+
+// adsParse parses the ads options with the required ones added where the caller did not give them: ads
+// does not parse anything while a required option is missing, so an option offered alone would answer
+// nothing about what the generated parser reads.
+func adsParse(log zerolog.Logger, options map[string][]string) error {
+	withRequired := map[string][]string{
+		"source-ams-net-id": {"192.168.23.220.1.1"},
+		"source-ams-port":   {"65534"},
+		"target-ams-net-id": {"192.168.23.20.1.1"},
+		"target-ams-port":   {"851"},
+	}
+	for key, value := range options {
+		withRequired[key] = value
+	}
+	_, err := ads.ParseFromOptions(log, withRequired)
 	return err
 }
 
@@ -309,7 +320,7 @@ func plc4jOptionsOf(t *testing.T, javaDir string) map[string]string {
 	require.DirExists(t, root,
 		"the plc4j sources are what this package compares against; without them it cannot answer")
 
-	sources := configurationSourcesIn(t, root)
+	sources := plc4jConfigurationSourcesOf(t, javaDir)
 
 	// A class named by a @ComplexConfigurationParameter declares its options under that
 	// parameter's prefix, wherever it lives in the same package.
@@ -331,6 +342,9 @@ func plc4jOptionsOf(t *testing.T, javaDir string) map[string]string {
 			continue
 		case strings.HasSuffix(source.name, "TransportConfiguration.java"):
 			transport := transportPackage.FindSubmatch(source.content)
+			if transport == nil {
+				transport = generatedTransport.FindSubmatch(source.content)
+			}
 			require.NotNil(t, transport, "%s declares options under a transport's prefix, but names "+
 				"no org.apache.plc4x.java.transport.<code>.config parent to take that prefix from",
 				source.name)
@@ -348,6 +362,21 @@ func plc4jOptionsOf(t *testing.T, javaDir string) map[string]string {
 	require.NotEmpty(t, declared, "plc4j's %s driver declares no option at all, which is odd enough "+
 		"to be a bug in this extraction rather than in the driver", javaDir)
 	return declared
+}
+
+// plc4jConfigurationSourcesOf reads a driver's configuration classes: the hand-written ones, and the
+// ones generated from the protocol's options specification into src/main/generated.
+func plc4jConfigurationSourcesOf(t *testing.T, javaDir string) []javaSource {
+	t.Helper()
+	var sources []javaSource
+	for _, kind := range []string{"java", "generated"} {
+		root := filepath.Join(plc4jDrivers, javaDir, "src", "main", kind)
+		if _, err := os.Stat(root); err != nil {
+			continue
+		}
+		sources = append(sources, configurationSourcesIn(t, root)...)
+	}
+	return sources
 }
 
 type javaSource struct {
@@ -441,12 +470,8 @@ func TestEveryPlc4jDriverIsAccountedFor(t *testing.T) {
 			continue
 		}
 		javaDir := entry.Name()
-		root := filepath.Join(plc4jDrivers, javaDir, "src", "main", "java")
-		if _, err := os.Stat(root); err != nil {
-			continue
-		}
 		declaresAnything := false
-		for _, source := range configurationSourcesIn(t, root) {
+		for _, source := range plc4jConfigurationSourcesOf(t, javaDir) {
 			if bytes.Contains(source.content, []byte("@ConfigurationParameter")) {
 				declaresAnything = true
 				break
@@ -504,6 +529,152 @@ func TestPreMigrationNamesAreReported(t *testing.T) {
 		t.Run(old, func(t *testing.T) {
 			logged := parseReporting(t, modbusParse, map[string][]string{old: {"1234"}})
 			assert.Contains(t, logged, old, "the old spelling must be named")
+		})
+	}
+}
+
+// specifiedDriver is a driver whose options are declared in its protocol's options specification
+// (protocols/<protocol>/src/main/resources/protocols/<protocol>/<protocol>.options), from which
+// both bindings generate their configuration code.
+type specifiedDriver struct {
+	// parse is PLC4Go's entry point for the driver's connection options.
+	parse parseOptions
+	// declarations are the options the generated Go code says the specification declares, one
+	// list per protocol code of the driver.
+	declarations [][]spiOptions.Declaration
+	// goDir is the hand-written PLC4Go package of the driver.
+	goDir string
+}
+
+// specifiedDrivers are the drivers migrated to an options specification. The key is the driver's
+// directory under plc4j/drivers.
+var specifiedDrivers = map[string]specifiedDriver{
+	"ab-eth": {
+		parse:        wrap(abeth.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{abeth.AbEthOptionsDeclarations},
+		goDir:        "../../internal/abeth",
+	},
+	"ads": {
+		parse: adsParse,
+		declarations: [][]spiOptions.Declaration{
+			ads.AdsOptionsDeclarations,
+		},
+		goDir: "../../internal/ads",
+	},
+	"bacnet": {
+		parse:        wrap(bacnetip.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{bacnetip.BacnetIpOptionsDeclarations},
+		goDir:        "../../internal/bacnetip",
+	},
+	"c-bus": {
+		parse:        wrap(cbus.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{cbus.CBusOptionsDeclarations},
+		goDir:        "../../internal/cbus",
+	},
+	"eip": {
+		parse: wrap(eip.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{
+			eip.EipOptionsDeclarations,
+			eip.LogixOptionsDeclarations,
+		},
+		goDir: "../../internal/eip",
+	},
+	"firmata": {
+		parse:        wrap(firmata.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{firmata.FirmataOptionsDeclarations},
+		goDir:        "../../internal/firmata",
+	},
+	"iec-60870": {
+		parse:        wrap(iec608705104.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{iec608705104.Iec608705104OptionsDeclarations},
+		goDir:        "../../internal/iec608705104",
+	},
+	"knxnetip": {
+		parse:        wrap(knxnetip.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{knxnetip.KnxnetIpOptionsDeclarations},
+		goDir:        "../../internal/knxnetip",
+	},
+	"modbus": {
+		parse: modbusParse,
+		declarations: [][]spiOptions.Declaration{
+			modbus.ModbusTcpOptionsDeclarations,
+			modbus.ModbusRtuOptionsDeclarations,
+			modbus.ModbusAsciiOptionsDeclarations,
+		},
+		goDir: "../../internal/modbus",
+	},
+	"s7": {
+		parse:        s7Parse,
+		declarations: [][]spiOptions.Declaration{s7.S7OptionsDeclarations},
+		goDir:        "../../internal/s7",
+	},
+	"slmp": {
+		parse:        wrap(slmp.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{slmp.SlmpOptionsDeclarations},
+		goDir:        "../../internal/slmp",
+	},
+	"umas": {
+		parse:        wrap(umas.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{umas.UmasOptionsDeclarations},
+		goDir:        "../../internal/umas",
+	},
+}
+
+// A driver with an options specification reads exactly what the specification declares for
+// PLC4Go: every declared option, and none the specification says PLC4Go does not read.
+func TestASpecifiedDriverReadsWhatItsSpecificationDeclares(t *testing.T) {
+	for driverName, driver := range specifiedDrivers {
+		t.Run(driverName, func(t *testing.T) {
+			require.False(t, isReadBy(driver.parse, canaryOption),
+				"%s does not report an option it never read, so this probe cannot answer", driverName)
+			for _, declarations := range driver.declarations {
+				require.NotEmpty(t, declarations)
+				for _, declaration := range declarations {
+					if declaration.NotHere == "" {
+						assert.True(t, isReadBy(driver.parse, declaration.Name),
+							"the specification declares %q for plc4go, and %s does not read it", declaration.Name, driverName)
+					} else {
+						assert.False(t, isReadBy(driver.parse, declaration.Name),
+							"the specification says plc4go does not read %q (%s), and %s reads it",
+							declaration.Name, declaration.NotHere, driverName)
+					}
+				}
+			}
+		})
+	}
+}
+
+// readerGet is a hand-written read of an option by name, which a driver with an options
+// specification must not have: an option it reads belongs in the specification, where both
+// bindings and the documentation see it.
+var readerGet = regexp.MustCompile(`\.Get\("[a-z]`)
+
+// The hand-written code of a driver with an options specification reads no option itself, and
+// PLC4J's driver declares none by hand: the generated code is the only way in, on both sides.
+func TestASpecifiedDriverDeclaresNoOptionByHand(t *testing.T) {
+	for driverName, driver := range specifiedDrivers {
+		t.Run(driverName, func(t *testing.T) {
+			entries, err := os.ReadDir(driver.goDir)
+			require.NoError(t, err)
+			for _, entry := range entries {
+				name := entry.Name()
+				if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+					continue
+				}
+				content, err := os.ReadFile(filepath.Join(driver.goDir, name))
+				require.NoError(t, err)
+				if bytes.Contains(content, []byte("\n// Code generated by code-generation")) {
+					continue
+				}
+				assert.Nil(t, readerGet.Find(content),
+					"%s reads an option by hand; declare it in the options specification instead", name)
+			}
+
+			root := filepath.Join(plc4jDrivers, driverName, "src", "main", "java")
+			for _, source := range configurationSourcesIn(t, root) {
+				assert.NotContains(t, string(source.content), "@ConfigurationParameter",
+					"plc4j's %s declares an option by hand; declare it in the options specification instead", source.name)
+			}
 		})
 	}
 }

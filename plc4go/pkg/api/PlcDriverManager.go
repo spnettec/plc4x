@@ -31,6 +31,7 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/options/converter"
+	"github.com/apache/plc4x/plc4go/spi/transactions"
 	"github.com/apache/plc4x/plc4go/spi/transports"
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
@@ -61,6 +62,21 @@ func NewPlcDriverManager(_options ...config.WithOption) PlcDriverManager {
 
 		log: localLog,
 	}
+}
+
+// ShutdownSharedResources stops the resources plc4go shares across driver managers, drivers and connections, and
+// waits for them to stop until ctx ends. plc4go starts them when they are first needed, stops them once
+// everything using them is closed, and catches no signal: call this when the program, or the library embedding
+// plc4go, shuts down and must not wait for the rest to be closed.
+//
+// Today that is the executor the request transaction managers share. Requests still waiting for it are never
+// sent: their transactions fail with transactions.ErrSharedExecutorShutdown, and the drivers, which wait for a
+// request on their own, report it when the request's context or timeout ends. Connections and drivers
+// stay usable: the next request starts the executor again. The call is safe at any time, also concurrently,
+// more than once, and before plc4go was used. It returns ctx's error when ctx ends first; the stop goes on in
+// the background then.
+func ShutdownSharedResources(ctx context.Context) error {
+	return transactions.ShutdownSharedExecutor(ctx)
 }
 
 // WithDiscoveryOptionProtocol sets an option for a protocol
@@ -194,8 +210,9 @@ func (m *plcDriverManger) GetConnection(ctx context.Context, connectionString st
 	// Parse the connection string.
 	connectionUrl, err := url.Parse(connectionString)
 	if err != nil {
-		m.log.Error().Err(err).Msg("Error parsing connection")
-		return nil, errors.Wrap(err, "error parsing connection string")
+		redactedErr := redactUrlError(err)
+		m.log.Error().Err(redactedErr).Msg("Error parsing connection")
+		return nil, errors.Wrap(redactedErr, "error parsing connection string")
 	}
 	m.log.Debug().Str("connectionUrl", options.RedactConnectionString(connectionUrl.String())).Msg("parsed connection URL")
 
@@ -218,14 +235,15 @@ func (m *plcDriverManger) GetConnection(ctx context.Context, connectionString st
 	var transportPath string
 	if len(connectionUrl.Opaque) > 0 {
 		m.log.Trace().Msg("we handling a opaque connectionUrl")
-		connectionUrl, err := url.Parse(connectionUrl.Opaque)
+		opaqueUrl, err := url.Parse(connectionUrl.Opaque)
 		if err != nil {
-			m.log.Err(err).Str("connectionUrl.Opaque", connectionUrl.Opaque).Msg("Couldn't get transport due to parsing error")
-			return nil, errors.Wrap(err, "error parsing connection string")
+			redactedErr := redactUrlError(err)
+			m.log.Err(redactedErr).Str("connectionUrl.Opaque", options.RedactConnectionString(connectionUrl.Opaque)).Msg("Couldn't get transport due to parsing error")
+			return nil, errors.Wrap(redactedErr, "error parsing connection string")
 		}
-		transportName = connectionUrl.Scheme
-		transportConnectionString = connectionUrl.Host
-		transportPath = connectionUrl.Path
+		transportName = opaqueUrl.Scheme
+		transportConnectionString = opaqueUrl.Host
+		transportPath = opaqueUrl.Path
 	} else {
 		m.log.Trace().Msg("we handling a non-opaque connectionUrl")
 		// If no transport was provided the driver has to provide a default transport.
@@ -309,6 +327,16 @@ func (m *plcDriverManger) Close() error {
 		return errors.Wrap(err, "error closing everything")
 	}
 	return nil
+}
+
+func redactUrlError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		redacted := *urlErr
+		redacted.URL = options.RedactConnectionString(urlErr.URL)
+		return &redacted
+	}
+	return errors.New(options.RedactConnectionString(err.Error()))
 }
 
 //

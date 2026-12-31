@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_COUNTER_INTERROGATION_COMMAND(address uint3
 		Qcc:                                  qcc,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -252,6 +253,13 @@ func (m *_InformationObjectWithoutTime_COUNTER_INTERROGATION_COMMAND) parse(ctx 
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_COUNTER_INTERROGATION_COMMAND"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_COUNTER_INTERROGATION_COMMAND")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_COUNTER_INTERROGATION_COMMAND")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

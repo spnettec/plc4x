@@ -266,6 +266,13 @@ func (m *_CALDataIdentifyReply) parse(ctx context.Context, readBuffer utils.Read
 	if pullErr := readBuffer.PullContext("CALDataIdentifyReply"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CALDataIdentifyReply")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CALDataIdentifyReply")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -279,6 +286,11 @@ func (m *_CALDataIdentifyReply) parse(ctx context.Context, readBuffer utils.Read
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'attribute' field"))
 	}
 	m.Attribute = attribute
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (1))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "an identify reply is shorter than its attribute"})
+	}
 
 	identifyReplyCommand, err := ReadSimpleField[IdentifyReplyCommand](ctx, "identifyReplyCommand", ReadComplex[IdentifyReplyCommand](IdentifyReplyCommandParseWithBufferProducer[IdentifyReplyCommand]((Attribute)(attribute), (uint8)(uint8(commandTypeContainer.NumBytes())-uint8(uint8(1)))), readBuffer), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {

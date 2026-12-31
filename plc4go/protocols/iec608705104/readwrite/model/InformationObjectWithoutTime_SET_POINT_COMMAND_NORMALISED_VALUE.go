@@ -77,6 +77,7 @@ func NewInformationObjectWithoutTime_SET_POINT_COMMAND_NORMALISED_VALUE(address 
 		Qos:                                  qos,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -288,6 +289,13 @@ func (m *_InformationObjectWithoutTime_SET_POINT_COMMAND_NORMALISED_VALUE) parse
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_SET_POINT_COMMAND_NORMALISED_VALUE"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_SET_POINT_COMMAND_NORMALISED_VALUE")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_SET_POINT_COMMAND_NORMALISED_VALUE")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

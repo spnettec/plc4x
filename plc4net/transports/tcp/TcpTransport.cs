@@ -32,7 +32,7 @@ namespace org.apache.plc4net.transports.tcp
     /// <summary>
     /// The "tcp" transport.
     /// </summary>
-    public class TcpTransport : ITransport
+    public class TcpTransport : ICancellableTransport
     {
         private readonly int _defaultPort;
         private readonly Func<string, CancellationToken, Task<IPAddress[]>> _lookup;
@@ -43,7 +43,7 @@ namespace org.apache.plc4net.transports.tcp
 
         /// <param name="defaultPort">
         /// Port to use when the connection string omits one (e.g. 502 for Modbus,
-        /// 102 for S7). A <c>default-port</c> connection-string parameter overrides it.
+        /// 102 for S7).
         /// </param>
         public TcpTransport(int defaultPort) : this(defaultPort, Dns.GetHostAddressesAsync)
         {
@@ -59,48 +59,84 @@ namespace org.apache.plc4net.transports.tcp
             _lookup = lookup;
         }
 
-        public string TransportCode => "tcp";
+        public virtual string TransportCode => "tcp";
+
+        private const string ConnectTimeoutOption = "connect-timeout-ms";
+        private const string NoDelayOption = "no-delay";
+        private const string KeepAliveOption = "keep-alive";
+        private const string SendBufferSizeOption = "send-buffer-size";
+        private const string ReceiveBufferSizeOption = "receive-buffer-size";
+        private const string LocalAddressOption = "local-address";
+        private const string LocalPortOption = "local-port";
+
+        private static readonly string[] SocketOptions =
+        {
+            ConnectTimeoutOption, NoDelayOption, KeepAliveOption, SendBufferSizeOption, ReceiveBufferSizeOption,
+            LocalAddressOption, LocalPortOption
+        };
+
+        // keystore-password and trust-store-password are read to be refused: a password does not belong in a
+        // connection string, keystore-password-env names the variable that holds it.
+        private static readonly string[] TlsOptions =
+        {
+            "trust-store", "trust-store-type", "keystore", "keystore-type", "keystore-password",
+            "trust-store-password", "keystore-password-env"
+        };
+
+        /// <inheritdoc />
+        public IReadOnlyCollection<string> OptionNames
+            => SocketOptions.Concat(TransportCode == "tls" ? TlsOptions : Array.Empty<string>())
+                .Select(option => TransportOptions.Name(TransportCode, option)).ToArray();
 
         public string TransportName => "TCP/IP Socket Transport";
 
         public ITransportConfiguration CreateConfiguration(IReadOnlyDictionary<string, string> parameters)
         {
-            var configuration = new TcpTransportConfiguration { DefaultPort = _defaultPort };
+            var configuration = new TcpTransportConfiguration { DefaultPort = _defaultPort, Tls = TransportCode == "tls" };
             if (parameters == null)
             {
                 return configuration;
             }
 
-            // Transport options are prefixed with the transport code in the connection
-            // string: ConfigurationFactory builds the prefix from the transport code and
-            // strips it before matching the option name, so "tcp-no-delay" is written
-            // "tcp.tcp-no-delay" and "connect-timeout" as "tcp.connect-timeout". The
-            // unprefixed form is accepted too, since drivers with a single transport
-            // commonly use it. These names are specific to this port: the Java SPI3
-            // transport spells its options "no-delay" and "connect-timeout-ms", so a
-            // connection string copied from Java needs its option names translated.
-            configuration.ConnectTimeout = GetInt(parameters, "connect-timeout", configuration.ConnectTimeout);
-            configuration.TcpNoDelay = GetBool(parameters, "tcp-no-delay", configuration.TcpNoDelay);
-            configuration.KeepAlive = GetBool(parameters, "keep-alive", configuration.KeepAlive);
-            configuration.SendBufferSize = GetInt(parameters, "send-buffer-size", configuration.SendBufferSize);
-            configuration.ReceiveBufferSize = GetInt(parameters, "receive-buffer-size", configuration.ReceiveBufferSize);
-            configuration.LocalAddress = GetString(parameters, "local-address", configuration.LocalAddress);
-            configuration.LocalPort = GetInt(parameters, "local-port", configuration.LocalPort);
-            configuration.DefaultPort = GetInt(parameters, "default-port", configuration.DefaultPort);
+            // Transport options carry the transport code as their prefix, as in plc4j and plc4go:
+            // tcp.connect-timeout-ms, tls.trust-store, and cotp.connect-timeout-ms when COTP runs over this
+            // transport. The names are plc4j's TcpTransportConfiguration and TlsTransportConfiguration ones;
+            // plc4go's TCP transport has only connect-timeout-ms, with a default of 1000 ms (plc4j: 5000).
+            var code = TransportCode;
+            configuration.ConnectTimeout = TransportOptions.GetInt(parameters, code, ConnectTimeoutOption, configuration.ConnectTimeout, 0);
+            configuration.TcpNoDelay = TransportOptions.GetBool(parameters, code, NoDelayOption, configuration.TcpNoDelay);
+            configuration.KeepAlive = TransportOptions.GetBool(parameters, code, KeepAliveOption, configuration.KeepAlive);
+            configuration.SendBufferSize = TransportOptions.GetInt(parameters, code, SendBufferSizeOption, configuration.SendBufferSize, 0);
+            configuration.ReceiveBufferSize = TransportOptions.GetInt(parameters, code, ReceiveBufferSizeOption, configuration.ReceiveBufferSize, 1);
+            configuration.LocalAddress = TransportOptions.Get(parameters, code, LocalAddressOption) ?? configuration.LocalAddress;
+            configuration.LocalPort = TransportOptions.GetInt(parameters, code, LocalPortOption, configuration.LocalPort, 0, 65535);
+            if (configuration.Tls)
+            {
+                configuration.TlsTrustStore = TransportOptions.Get(parameters, code, "trust-store");
+                configuration.TlsKeyStore = TransportOptions.Get(parameters, code, "keystore");
+                var trustType = TransportOptions.Get(parameters, code, "trust-store-type") ?? "PEM";
+                var keyType = TransportOptions.Get(parameters, code, "keystore-type") ?? "PKCS12";
+                if (!string.Equals(trustType, "PEM", StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(keyType, "PKCS12", StringComparison.OrdinalIgnoreCase))
+                    throw new TransportException("TLS supports PEM trust stores and PKCS12 client key stores.");
+                if (TransportOptions.Get(parameters, code, "keystore-password") != null
+                    || TransportOptions.Get(parameters, code, "trust-store-password") != null)
+                    throw new TransportException("Use keystore-password-env or a password provider instead of URL passwords.");
+                var passwordEnvironment = TransportOptions.Get(parameters, code, "keystore-password-env");
+                if (passwordEnvironment != null)
+                {
+                    if (string.IsNullOrWhiteSpace(configuration.TlsKeyStore))
+                        throw new TransportException("keystore-password-env requires a client keystore.");
+                    configuration.TlsKeyStorePasswordProvider = () => Environment.GetEnvironmentVariable(passwordEnvironment)
+                        ?? throw new TransportException("The client keystore password environment variable is not set.");
+                }
+            }
 
             if (configuration.DefaultPort != -1
                 && (configuration.DefaultPort < 1 || configuration.DefaultPort > 65535))
             {
                 throw new TransportException(
                     $"default-port must be between 1 and 65535, but was {configuration.DefaultPort}.");
-            }
-
-            // A zero or negative receive buffer size would crash the RingBuffer
-            // constructor, which requires a positive capacity. Fall back to the
-            // default in that case.
-            if (configuration.ReceiveBufferSize <= 0)
-            {
-                configuration.ReceiveBufferSize = new TcpTransportConfiguration().ReceiveBufferSize;
             }
 
             return configuration;
@@ -116,9 +152,24 @@ namespace org.apache.plc4net.transports.tcp
             }
 
             var (host, port, driverConfig) = ParseAddress(transportConfig, tcpConfiguration.DefaultPort);
+
             var endPoint = new IPEndPoint(ResolveHost(host, tcpConfiguration), port);
 
-            var instance = new TcpTransportInstance(endPoint, tcpConfiguration);
+            var instance = new TcpTransportInstance(endPoint, tcpConfiguration, tlsTargetHost: host);
+            instance.SetDriverConfig(driverConfig);
+            return instance;
+        }
+
+        public async Task<ITransportInstance> CreateTransportInstanceAsync(
+            string address, ITransportConfiguration configuration, CancellationToken cancellationToken)
+        {
+            var config = (TcpTransportConfiguration)configuration;
+            var (host, port, driverConfig) = ParseAddress(address, config.DefaultPort);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(config.ConnectTimeoutMillis);
+            var endpoint = new IPEndPoint(await ResolveHostAsync(host, deadline.Token).ConfigureAwait(false), port);
+            var instance = await Task.Run(() => new TcpTransportInstance(endpoint, config, cancellationToken, host), cancellationToken)
+                .ConfigureAwait(false);
             instance.SetDriverConfig(driverConfig);
             return instance;
         }
@@ -276,38 +327,6 @@ namespace org.apache.plc4net.transports.tcp
             // cannot reach a v4-only PLC.
             return resolved.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)
                    ?? resolved[0];
-        }
-
-        private static string? GetString(IReadOnlyDictionary<string, string> p, string key, string? fallback)
-        {
-            if (p.TryGetValue("tcp." + key, out var prefixed))
-            {
-                return prefixed;
-            }
-            return p.TryGetValue(key, out var plain) ? plain : fallback;
-        }
-
-        private static int GetInt(IReadOnlyDictionary<string, string> p, string key, int fallback)
-        {
-            var raw = GetString(p, key, null);
-            return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
-                ? value
-                : fallback;
-        }
-
-        private static bool GetBool(IReadOnlyDictionary<string, string> p, string key, bool fallback)
-        {
-            var raw = GetString(p, key, null);
-            if (raw == null)
-            {
-                return fallback;
-            }
-            switch (raw.Trim().ToLowerInvariant())
-            {
-                case "true": case "1": case "yes": case "on": return true;
-                case "false": case "0": case "no": case "off": return false;
-                default: return fallback;
-            }
         }
     }
 }

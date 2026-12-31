@@ -91,6 +91,7 @@ func NewInformationObjectWithoutTime_SECTION_READY(address uint32, nof NameOfFil
 		Srq:                                  srq,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -360,6 +361,13 @@ func (m *_InformationObjectWithoutTime_SECTION_READY) parse(ctx context.Context,
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_SECTION_READY"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_SECTION_READY")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_SECTION_READY")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

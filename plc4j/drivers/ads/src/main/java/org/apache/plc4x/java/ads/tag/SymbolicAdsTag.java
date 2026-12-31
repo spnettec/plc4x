@@ -39,13 +39,17 @@ import java.util.regex.Pattern;
  */
 public class SymbolicAdsTag implements AdsTag {
 
+    /**
+     * Identifiers joined by dots, each with optional bare indices. One leading dot is allowed:
+     * TwinCAT 2 names a global variable that way, without the name of its list
+     * ({@code .ISAYAC}, {@code .PASSWORDS[1]}), and the device's symbol table holds the name with
+     * the dot.
+     */
     private static final Pattern SYMBOLIC_ADDRESS_PATTERN = Pattern.compile(
-        "^(?<symbolicAddress>[a-zA-Z_]\\w*(\\[\\d+\\])*(\\.[a-zA-Z_]\\w*(\\[\\d+\\])*)*)(\\|(?<stringEncoding>[a-zA-Z0-9_-]+))?$");
+        "^\\.?[a-zA-Z_]\\w*(\\[\\d+\\])*(\\.[a-zA-Z_]\\w*(\\[\\d+\\])*)*$");
 
     /**
-     * YOFC's optional trailing "|encoding" suffix. It is matched on its own because both
-     * {@code addressPart()} and {@code expressionPart()} anchor their expression at the end of
-     * the string, so a suffix left in place hides the selection behind it.
+     * YOFC's optional trailing "|encoding" suffix. Strip it before parsing array notation.
      */
     private static final Pattern STRING_ENCODING_SUFFIX_PATTERN =
         Pattern.compile("\\|(?<stringEncoding>[a-zA-Z0-9_-]+)$");

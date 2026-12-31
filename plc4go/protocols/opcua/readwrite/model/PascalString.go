@@ -162,7 +162,7 @@ func (m *_PascalString) GetStringLength() int32 {
 	_ = ctx
 	stringValue := m.GetStringValue()
 	_ = stringValue
-	return int32(PascalLengthToUtf8Length(ctx, Utf8LengthToPascalLength(ctx, (*m.GetStringValue()))))
+	return int32(PascalLengthToUtf8Length(ctx, Utf8LengthToPascalLength(ctx, (m.GetStringValue()))))
 }
 
 ///////////////////////
@@ -195,7 +195,7 @@ func (m *_PascalString) GetLengthInBits(ctx context.Context) uint64 {
 
 	// Optional Field (stringValue)
 	if m.StringValue != nil {
-		lengthInBits += 0
+		lengthInBits += uint64(int32(m.GetStringLength()) * int32(int32(8)))
 	}
 
 	return lengthInBits
@@ -229,6 +229,13 @@ func (m *_PascalString) parse(ctx context.Context, readBuffer utils.ReadBuffer) 
 	if pullErr := readBuffer.PullContext("PascalString"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for PascalString")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("PascalString")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -274,7 +281,7 @@ func (m *_PascalString) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	if pushErr := writeBuffer.PushContext("PascalString"); pushErr != nil {
 		return errors.Wrap(pushErr, "Error pushing for PascalString")
 	}
-	sLength := int32(Utf8LengthToPascalLength(ctx, (*m.GetStringValue())))
+	sLength := int32(Utf8LengthToPascalLength(ctx, (m.GetStringValue())))
 	if err := WriteImplicitField(ctx, "sLength", sLength, WriteSignedInt(writeBuffer, 32)); err != nil {
 		return errors.Wrap(err, "Error serializing 'sLength' field")
 	}

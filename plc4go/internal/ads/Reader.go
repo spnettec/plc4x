@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"math"
 	"runtime/debug"
-	"strings"
 
 	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
@@ -92,17 +91,25 @@ func (m *Connection) singleRead(ctx context.Context, readRequest apiModel.PlcRea
 			return
 		}
 
-		if response.GetErrorCode() != 0x00000000 {
-			// TODO: Handle this ...
+		responseCodes := map[string]apiModel.PlcResponseCode{}
+		plcValues := map[string]apiValues.PlcValue{}
+		if response.GetErrorCode() != 0x00000000 || response.GetResult() != driverModel.ReturnCode_OK {
+			for _, tagName := range readRequest.GetTagNames() {
+				responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_ERROR
+			}
+			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
+				readRequest,
+				spiModel.NewDefaultPlcReadResponse(readRequest, responseCodes, plcValues),
+				nil,
+			))
+			return
 		}
 
 		rb := utils.NewReadBufferByteBased(response.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
-		responseCodes := map[string]apiModel.PlcResponseCode{}
-		plcValues := map[string]apiValues.PlcValue{}
 		for _, tagName := range readRequest.GetTagNames() {
 			m.log.Debug().Str("tagName", tagName).Msg("get a tag from request with name")
 			// Try to parse the value
-			plcValue, err := m.parsePlcValue(directAdsTag.DataType, directAdsTag.DecodeArrayInfo(), rb)
+			plcValue, err := m.parseTagValue(directAdsTag, rb, uint64(directAdsTag.TransferSizeInBytes()))
 			if err != nil {
 				m.log.Error().Err(err).Msg("Error parsing plc value")
 				responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
@@ -152,6 +159,14 @@ func (m *Connection) multiRead(ctx context.Context, readRequest apiModel.PlcRead
 			readRequest,
 			nil,
 			errors.Wrap(err, "error executing multi-item read request"),
+		))
+		return
+	}
+	if response.GetErrorCode() != 0x00000000 || response.GetResult() != driverModel.ReturnCode_OK {
+		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
+			readRequest,
+			nil,
+			fmt.Errorf("got return result %s (error code %#x) from remote", response.GetResult().String(), response.GetErrorCode()),
 		))
 		return
 	}
@@ -219,7 +234,7 @@ func (m *Connection) decodeMultiReadResponse(tagNames []string, directAdsTags ma
 		nextSlot := rb.GetPos() + directAdsTag.TransferSizeInBytes()
 		if responseCodes[tagName] == apiModel.PlcResponseCode_OK {
 			m.log.Debug().Str("tagName", tagName).Msg("get a tag from request with name")
-			plcValue, err := m.parsePlcValue(directAdsTag.DataType, directAdsTag.DecodeArrayInfo(), rb)
+			plcValue, err := m.parseTagValue(directAdsTag, rb, uint64(directAdsTag.TransferSizeInBytes()))
 			if err != nil {
 				m.log.Error().Err(err).Msg("Error parsing plc value")
 				responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
@@ -232,72 +247,237 @@ func (m *Connection) decodeMultiReadResponse(tagNames []string, directAdsTags ma
 	return responseCodes, plcValues
 }
 
-// arrayItemTypeFor is the type of one element of a shape being decoded or encoded.
-//
-// A declared array names its element type in its own name ("ARRAY [0..9] OF DINT"), and that is
-// where the shape usually comes from. A shape can also come from the address instead - a
-// selection out of a location whose type is already the element type, as every direct array tag
-// is ("0x4020/0[0..3]:DINT" resolves to DINT). Such a type names no element type because it *is*
-// the element type, which is what the fallback says.
+// arrayItemTypeFor is the type of one element of a shape being decoded or encoded; see
+// DriverContext.arrayItemType.
 func (m *Connection) arrayItemTypeFor(dataType driverModel.AdsDataTypeTableEntry) (driverModel.AdsDataTypeTableEntry, error) {
-	name := dataType.GetSecondaryName()
-	// TwinCAT3 writes the whole declaration into the secondary name, so the element type is what
-	// follows " OF ". TwinCAT2 puts the declaration in the main name and leaves the element type
-	// alone in the secondary one, so there is nothing to strip.
-	itemTypeName := name
-	if separator := strings.Index(name, " OF "); separator >= 0 {
-		itemTypeName = name[separator+4:]
-	}
-	// The element of an ARRAY [..] OF STRING(n) is one of the primitives TwinCAT2 leaves out of
-	// the table, so the lookup has to be the one that synthesizes those.
-	if itemType, ok := m.driverContext.lookupDataType(itemTypeName); ok {
-		return itemType, nil
-	}
-	// Nothing named an element type, which is the address-derived shape the doc comment
-	// describes: the type is already the element type.
-	if !strings.Contains(name, " OF ") {
-		return dataType, nil
-	}
-	return nil, fmt.Errorf("couldn't resolve array item type %s", itemTypeName)
+	return m.driverContext.arrayItemType(dataType)
 }
 
+// The data type table is uploaded from the device, and decoding follows the names in it: a struct
+// member names its type, an array its element type. Nothing about the table's shape keeps those
+// names from leading back to a struct already being decoded, from nesting without end, or from
+// describing far more than the data holds - members that overlap, as those of a UNION do, are each
+// read from the same bytes, and an element that occupies no bytes takes none. The bounds below
+// make every such table end in an error instead of a stack overflow or an allocation without end.
+const (
+	// maxDecodeDepth is how deeply a value may nest, counting each struct and each array dimension
+	// on the way to it. It is the bound the read buffers put on nested messages: far beyond the
+	// handful of levels real programs nest their types, and far below what overflows a stack.
+	maxDecodeDepth = utils.DefaultMaxReadBufferDepth
+	// decodeBudgetPerByte bounds the memory one decode may take, as the costs below estimate it, at
+	// that many bytes per byte of data. Real data stays within it: a byte array costs about 130
+	// per byte, a struct of BIT members about 1170, a UNION of a DWORD and its 32 bits about 1330
+	// - and measured, that UNION is also what takes the most memory per byte, about 1.4 KiB.
+	decodeBudgetPerByte = 3072
+	// decodeBudgetWithoutData is the part of the budget that does not depend on the data, for the
+	// small values read out of little data.
+	decodeBudgetWithoutData = 64 * 1024
+	// costPerValue, costPerStruct and costPerByteRead estimate what a decoded value takes: a
+	// value and its place in the list or struct holding it, the maps of a struct, and the copy of
+	// every byte a value is read from - including bytes another, overlapping member read before.
+	// Passing over a member that is not stored in the struct costs a value, so that a struct of
+	// nothing else does not make the decoder loop for free.
+	costPerValue    = 128
+	costPerStruct   = 512
+	costPerByteRead = 2
+	// valuesReadingNothing is how many values one decode may produce that read no bytes at all:
+	// structs without members, arrays without elements, and what is made of only those. They take
+	// memory without data to account it against; a program declares a few of them, not more.
+	valuesReadingNothing = 1024
+	// maxWrappedLevels is how many levels of nesting an error names on its way out; deeper levels
+	// pass it on as it is, so its text does not grow with the square of the depth.
+	maxWrappedLevels = 32
+)
+
+// valueDecoding is what one decode keeps track of on its way through the data type table.
+type valueDecoding struct {
+	// expanding holds the names of the structs being decoded on the way to the current value: a
+	// struct that is among them contains itself.
+	expanding map[string]bool
+	depth     int
+	// budget is what is left of the memory this decode may take, as the costs estimate it.
+	budget uint64
+	// bytesRead counts the bytes values were read from, a byte as often as it was read.
+	bytesRead uint64
+	// readingNothingLeft is how many more values may read nothing at all.
+	readingNothingLeft int
+}
+
+// account charges a decoded value's cost. A value that read no bytes - nothing inside it did -
+// is not charged against the budget, which grows with the data, but against the few such values
+// a decode may have.
+func (d *valueDecoding) account(cost uint64, readNothing bool) error {
+	if readNothing {
+		if d.readingNothingLeft == 0 {
+			return errors.Errorf("the data type table describes more than %d values that occupy no bytes", valuesReadingNothing)
+		}
+		d.readingNothingLeft--
+		return nil
+	}
+	if cost > d.budget {
+		return errors.New("the data type table describes more values than the data holds")
+	}
+	d.budget -= cost
+	return nil
+}
+
+// read records that n bytes were read, and charges for them.
+func (d *valueDecoding) read(n uint64) error {
+	d.bytesRead += n
+	return d.account(n*costPerByteRead, false)
+}
+
+// wrap adds context to an error on its way out, for as many levels as maxWrappedLevels allows.
+func (d *valueDecoding) wrap(err error, format string, args ...any) error {
+	if d.depth > maxWrappedLevels {
+		return err
+	}
+	return errors.Wrapf(err, format, args...)
+}
+
+// parsePlcValue decodes a value of the given type, with the given array dimensions, from where the
+// buffer stands, out of the rest of the buffer.
 func (m *Connection) parsePlcValue(dataType driverModel.AdsDataTypeTableEntry, arrayInfo []driverModel.AdsDataTypeArrayInfo, rb utils.ReadBufferByteBased) (apiValues.PlcValue, error) {
+	return m.parsePlcValueOfSize(dataType, arrayInfo, rb, math.MaxUint64)
+}
+
+// parsePlcValueOfSize decodes a value as parsePlcValue does, out of at most size bytes of the
+// buffer: one item's slot in an answer that holds several.
+func (m *Connection) parsePlcValueOfSize(dataType driverModel.AdsDataTypeTableEntry, arrayInfo []driverModel.AdsDataTypeArrayInfo, rb utils.ReadBufferByteBased, size uint64) (apiValues.PlcValue, error) {
+	return m.decodeValue(newValueDecoding(rb, size), dataType, arrayInfo, rb)
+}
+
+// parseTagValue decodes the value of a resolved tag from where the buffer stands, out of at most
+// size bytes of it. That is a value of the tag's type, or, where its address selected elements -
+// which leaves the type of one element as the tag's type - a list of those elements.
+func (m *Connection) parseTagValue(tag *model.DirectPlcTag, rb utils.ReadBufferByteBased, size uint64) (apiValues.PlcValue, error) {
+	decoding := newValueDecoding(rb, size)
+	if tag.SelectedSizeInBytes > 0 && len(tag.SelectedArrayInfo) > 0 {
+		return m.decodeCounted(decoding, tag.DataType, func() (apiValues.PlcValue, uint64, error) {
+			return m.decodeElements(decoding, tag.DataType, tag.SelectedArrayInfo, rb)
+		})
+	}
+	return m.decodeValue(decoding, tag.DataType, tag.DataType.GetArrayInfo(), rb)
+}
+
+// newValueDecoding starts a decode of at most size bytes from where the buffer stands.
+func newValueDecoding(rb utils.ReadBufferByteBased, size uint64) *valueDecoding {
+	remaining := rb.GetTotalBytes() - min(uint64(rb.GetPos()), rb.GetTotalBytes())
+	return &valueDecoding{
+		expanding: map[string]bool{},
+		// At most a frame's worth of data, so this does not overflow.
+		budget:             min(remaining, size)*decodeBudgetPerByte + decodeBudgetWithoutData,
+		readingNothingLeft: valuesReadingNothing,
+	}
+}
+
+// decodeValue decodes one value and charges what it cost.
+func (m *Connection) decodeValue(decoding *valueDecoding, dataType driverModel.AdsDataTypeTableEntry, arrayInfo []driverModel.AdsDataTypeArrayInfo, rb utils.ReadBufferByteBased) (apiValues.PlcValue, error) {
+	return m.decodeCounted(decoding, dataType, func() (apiValues.PlcValue, uint64, error) {
+		return m.decodeValueOf(decoding, dataType, arrayInfo, rb)
+	})
+}
+
+// decodeCounted runs decode as one level of nesting, of a value of the given type, and charges
+// what the value cost.
+func (m *Connection) decodeCounted(decoding *valueDecoding, dataType driverModel.AdsDataTypeTableEntry, decode func() (apiValues.PlcValue, uint64, error)) (apiValues.PlcValue, error) {
+	if decoding.depth >= maxDecodeDepth {
+		return nil, errors.Errorf("the data type table nests %s deeper than %d levels", dataType.GetMainName(), maxDecodeDepth)
+	}
+	decoding.depth++
+	defer func() { decoding.depth-- }()
+	bytesReadBefore := decoding.bytesRead
+	value, cost, err := decode()
+	if err != nil {
+		return nil, err
+	}
+	if err := decoding.account(cost, decoding.bytesRead == bytesReadBefore); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+// decodeValueOf decodes one value, and says what it cost besides what its parts were charged.
+func (m *Connection) decodeValueOf(decoding *valueDecoding, dataType driverModel.AdsDataTypeTableEntry, arrayInfo []driverModel.AdsDataTypeArrayInfo, rb utils.ReadBufferByteBased) (apiValues.PlcValue, uint64, error) {
 	ctx := context.TODO()
 	// Decode the data according to the information from the request
 	// Based on the AdsDataTypeTableEntry in tag.DataType() parse the data
 	if len(arrayInfo) > 0 {
-		// This is an Array/List type.
-		curArrayInfo := arrayInfo[0]
+		// This is an Array/List type, of elements of the type it names.
 		arrayItemType, err := m.arrayItemTypeFor(dataType)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		var plcValues []apiValues.PlcValue
-		for i := uint32(0); i < curArrayInfo.GetNumElements(); i++ {
-			restArrayInfo := arrayInfo[1:]
-			plcValue, err := m.parsePlcValue(arrayItemType, restArrayInfo, rb)
-			if err != nil {
-				return nil, errors.Wrap(err, "error decoding list item")
-			}
-			plcValues = append(plcValues, plcValue)
-		}
-		return spiValues.NewPlcList(plcValues), nil
+		return m.decodeElements(decoding, arrayItemType, arrayInfo, rb)
 	}
 	// An enum, alias or subrange is decoded as the type it names: a struct alias as the struct.
 	dataType = m.driverContext.underlyingType(dataType)
+	if len(dataType.GetArrayInfo()) > 0 {
+		// An array: an element of an array that is itself one, or what an alias names.
+		return m.decodeValueOf(decoding, dataType, dataType.GetArrayInfo(), rb)
+	}
 	if len(dataType.GetChildren()) > 0 || isEmptyStruct(dataType) {
-		return m.parseStruct(dataType, rb)
+		name := dataType.GetMainName()
+		if decoding.expanding[name] {
+			return nil, 0, errors.Errorf("the data type table describes %s as one that contains itself", name)
+		}
+		decoding.expanding[name] = true
+		defer delete(decoding.expanding, name)
+		value, err := m.parseStruct(decoding, dataType, rb)
+		return value, costPerStruct, err
 	}
 	// This is a primitive type.
 	valueType, stringLength := m.getPlcValueForAdsDataTypeTableEntry(dataType)
 	if valueType == apiValues.NULL {
-		return nil, errors.Errorf("error converting %s into plc4x plc-value type", dataType.GetMainName())
+		return nil, 0, errors.Errorf("error converting %s into plc4x plc-value type", dataType.GetMainName())
 	}
 	adsValueType, ok := apiValues.PlcValueTypeByName(valueType.String())
 	if !ok {
-		return nil, errors.Errorf("error converting plc4x plc-value type %s into ads plc-value type", valueType.String())
+		return nil, 0, errors.Errorf("error converting plc4x plc-value type %s into ads plc-value type", valueType.String())
 	}
-	return driverModel.DataItemParseWithBuffer(ctx, rb, adsValueType, stringLength)
+	startPos := rb.GetPos()
+	value, err := driverModel.DataItemParseWithBuffer(ctx, rb, adsValueType, stringLength)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := decoding.read(uint64(rb.GetPos() - startPos)); err != nil {
+		return nil, 0, err
+	}
+	return value, costPerValue, nil
+}
+
+// decodeElements decodes a list of the given shape whose innermost values are each one element of
+// itemType, decoded whole: a list itself where itemType is an array type.
+func (m *Connection) decodeElements(decoding *valueDecoding, itemType driverModel.AdsDataTypeTableEntry, arrayInfo []driverModel.AdsDataTypeArrayInfo, rb utils.ReadBufferByteBased) (apiValues.PlcValue, uint64, error) {
+	curArrayInfo := arrayInfo[0]
+	restArrayInfo := arrayInfo[1:]
+	// Every element is charged at least a value's cost or counts as one that reads nothing,
+	// so an array with more elements than both have left cannot be decoded; saying so up
+	// front spares the loop.
+	if uint64(curArrayInfo.GetNumElements()) > decoding.budget/costPerValue+uint64(decoding.readingNothingLeft) {
+		return nil, 0, errors.Errorf("the data type table describes %d elements of %s, more than the data holds",
+			curArrayInfo.GetNumElements(), itemType.GetMainName())
+	}
+	// The list grows with the elements actually decoded, from a capacity the count is not
+	// trusted with.
+	plcValues := make([]apiValues.PlcValue, 0, min(curArrayInfo.GetNumElements(), 1024))
+	for i := uint32(0); i < curArrayInfo.GetNumElements(); i++ {
+		var plcValue apiValues.PlcValue
+		var err error
+		if len(restArrayInfo) > 0 {
+			// The next dimension of the same array.
+			plcValue, err = m.decodeCounted(decoding, itemType, func() (apiValues.PlcValue, uint64, error) {
+				return m.decodeElements(decoding, itemType, restArrayInfo, rb)
+			})
+		} else {
+			plcValue, err = m.decodeValue(decoding, itemType, itemType.GetArrayInfo(), rb)
+		}
+		if err != nil {
+			return nil, 0, decoding.wrap(err, "error decoding list item")
+		}
+		plcValues = append(plcValues, plcValue)
+	}
+	return spiValues.NewPlcList(plcValues), costPerValue, nil
 }
 
 // notStoredInTheStruct is the offset of a member that has no place in the struct's memory, such as
@@ -308,7 +488,7 @@ const notStoredInTheStruct = math.MaxUint32
 // one another: the members of a UNION all start at offset 0, and a member that is a bit
 // (ST_Bits.Bit_3 : BIT) has its offset counted in bits. Afterwards the buffer stands at the end of
 // the struct, padding included, which is where the next element of an array of them begins.
-func (m *Connection) parseStruct(dataType driverModel.AdsDataTypeTableEntry, rb utils.ReadBufferByteBased) (apiValues.PlcValue, error) {
+func (m *Connection) parseStruct(decoding *valueDecoding, dataType driverModel.AdsDataTypeTableEntry, rb utils.ReadBufferByteBased) (apiValues.PlcValue, error) {
 	plcValues := map[string]apiValues.PlcValue{}
 	var memberOrder []string
 	startPos := rb.GetPos()
@@ -316,6 +496,9 @@ func (m *Connection) parseStruct(dataType driverModel.AdsDataTypeTableEntry, rb 
 	for _, child := range dataType.GetChildren() {
 		childName := child.GetMainName()
 		if child.GetOffset() == notStoredInTheStruct {
+			if err := decoding.account(costPerValue, false); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if child.GetFlagBitValues() {
@@ -324,6 +507,12 @@ func (m *Connection) parseStruct(dataType driverModel.AdsDataTypeTableEntry, rb 
 			containing, err := rb.ReadByteField("")
 			if err != nil {
 				return nil, errors.Wrapf(err, "error parsing bit %s of type %s", childName, dataType.GetMainName())
+			}
+			if err := decoding.read(1); err != nil {
+				return nil, err
+			}
+			if err := decoding.account(costPerValue, false); err != nil {
+				return nil, err
 			}
 			plcValues[childName] = spiValues.NewPlcBOOL(containing&(1<<bit) != 0)
 			memberOrder = append(memberOrder, childName)
@@ -335,9 +524,9 @@ func (m *Connection) parseStruct(dataType driverModel.AdsDataTypeTableEntry, rb 
 			return nil, errors.Errorf("couldn't find data type named %s for property %s of type %s", child.GetSecondaryName(), childName, dataType.GetMainName())
 		}
 		rb.Reset(startPos + child.GetOffset())
-		childValue, err := m.parsePlcValue(childDataType, childDataType.GetArrayInfo(), rb)
+		childValue, err := m.decodeValue(decoding, childDataType, childDataType.GetArrayInfo(), rb)
 		if err != nil {
-			return nil, errors.Wrapf(err, "error parsing property %s of type %s", childName, dataType.GetMainName())
+			return nil, decoding.wrap(err, "error parsing property %s of type %s", childName, dataType.GetMainName())
 		}
 		plcValues[childName] = childValue
 		memberOrder = append(memberOrder, childName)

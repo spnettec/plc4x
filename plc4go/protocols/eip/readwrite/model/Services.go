@@ -229,6 +229,13 @@ func (m *_Services) parse(ctx context.Context, readBuffer utils.ReadBuffer, serv
 	if pullErr := readBuffer.PullContext("Services"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for Services")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("Services")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -237,6 +244,11 @@ func (m *_Services) parse(ctx context.Context, readBuffer utils.ReadBuffer, serv
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'serviceNb' field"))
 	}
 	_ = serviceNb
+
+	// Validation
+	if !(bool((serviceNb) > (0))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a multiple service packet carries at least one service"})
+	}
 
 	offsets, err := ReadCountArrayField[uint16](ctx, "offsets", ReadUnsignedShort(readBuffer, uint8(16)), uint64(serviceNb))
 	if err != nil {

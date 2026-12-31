@@ -229,8 +229,20 @@ func (m *_TelephonyDataDivert) parse(ctx context.Context, readBuffer utils.ReadB
 	if pullErr := readBuffer.PullContext("TelephonyDataDivert"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for TelephonyDataDivert")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("TelephonyDataDivert")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (1))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a telephony event is shorter than its argument"})
+	}
 
 	number, err := ReadSimpleField(ctx, "number", ReadString(readBuffer, uint32(int32((int32(commandTypeContainer.NumBytes())-int32(int32(1))))*int32(int32(8)))), codegen.WithEncoding("UTF8"))
 	if err != nil {

@@ -39,6 +39,12 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
+// defaultReadPollTimeout bounds reads that carry no explicit deadline (the
+// codec's receive worker polls with a deadline-less long-lived context): a
+// silent peer must yield a retryable timeout instead of blocking a worker
+// goroutine forever. Mirrors the TCP transport's defaultReadPollTimeout.
+const defaultReadPollTimeout = time.Second
+
 type TransportInstance struct {
 	LocalAddress  *net.UDPAddr
 	RemoteAddress *net.UDPAddr
@@ -191,6 +197,12 @@ func (m *TransportInstance) FillBuffer(ctx context.Context, until func(pos uint,
 	for ctx.Err() == nil {
 		_bytes, err := m.PeekReadableBytes(ctx, nBytes)
 		if err != nil {
+			if transports.IsBufferFull(err) {
+				// See the same case in DefaultBufferedTransportInstance.FillBuffer: a frame
+				// longer than the buffer is a fact about the buffer, not about the connection.
+				return transports.NewTransportError(transports.TransportErrorTransient,
+					errors.Wrap(err, "Error while peeking"))
+			}
 			return errors.Wrap(err, "Error while peeking")
 		}
 		if keepGoing := until(uint(nBytes-1), _bytes[len(_bytes)-1], m.reader); !keepGoing {
@@ -205,9 +217,13 @@ func (m *TransportInstance) PeekReadableBytes(ctx context.Context, numBytes uint
 	if !m.IsConnected() {
 		return nil, errors.New("working on a unconnected connection")
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		m.log.Trace().Time("deadline", deadline).Msg("deadline set")
-		if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+	if m.udpConn != nil {
+		if deadline, ok := ctx.Deadline(); ok {
+			m.log.Trace().Time("deadline", deadline).Msg("deadline set")
+			if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+				return nil, errors.Wrap(err, "error setting read deadline")
+			}
+		} else if err := m.udpConn.SetReadDeadline(time.Now().Add(defaultReadPollTimeout)); err != nil {
 			return nil, errors.Wrap(err, "error setting read deadline")
 		}
 	}
@@ -227,9 +243,13 @@ func (m *TransportInstance) Read(ctx context.Context, numBytes uint32) ([]byte, 
 	if numBytes > maxFrameSize {
 		return nil, errors.Errorf("requested %d bytes exceeds the maximum frame size of %d bytes", numBytes, maxFrameSize)
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		m.log.Trace().Time("deadline", deadline).Msg("deadline set")
-		if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+	if m.udpConn != nil {
+		if deadline, ok := ctx.Deadline(); ok {
+			m.log.Trace().Time("deadline", deadline).Msg("deadline set")
+			if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+				return nil, errors.Wrap(err, "error setting read deadline")
+			}
+		} else if err := m.udpConn.SetReadDeadline(time.Now().Add(defaultReadPollTimeout)); err != nil {
 			return nil, errors.Wrap(err, "error setting read deadline")
 		}
 	}
@@ -287,6 +307,11 @@ func (m *TransportInstance) String() string {
 func (m *TransportInstance) ClassifyError(err error) transports.TransportErrorKind {
 	if err == nil {
 		return transports.TransportErrorUnknown
+	}
+	// An error that already carries a classification keeps it: whoever produced it knew what
+	// it meant there, and the catch-all at the end of this function does not.
+	if transportError, ok := transports.AsTransportError(err); ok {
+		return transportError.Kind()
 	}
 	if transports.ErrorIs(err, io.EOF) || transports.ErrorIs(err, net.ErrClosed) || transports.ErrorIs(err, syscall.EPIPE) {
 		return transports.TransportErrorFatal

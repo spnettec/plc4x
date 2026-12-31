@@ -67,7 +67,7 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
     public String getSanitizedPackageName() {
         String sanitizedName = getProtocolName().replaceAll("-", "");
         sanitizedName = sanitizedName.replaceAll("\\.", "/");
-        sanitizedName = sanitizedName.toLowerCase();
+        sanitizedName = sanitizedName.toLowerCase(Locale.ROOT);
         return sanitizedName;
     }
 
@@ -393,6 +393,19 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
             default:
                 return false;
         }
+    }
+
+    /**
+     * @return true if the type is an enum (or an array of one) whose base type is a string.
+     */
+    public boolean isStringEnumTypeField(TypeReference typeReference) {
+        if (typeReference.isArrayTypeReference()) {
+            return isStringEnumTypeField(typeReference.asArrayTypeReference().orElseThrow().getElementTypeReference());
+        }
+        if (!typeReference.isEnumTypeReference()) {
+            return false;
+        }
+        return getEnumTypeDefinition(typeReference).getType().map(this::isStringTypeField).orElse(false);
     }
 
     public boolean isNonComplexOrArrayElementNonComplex(TypeReference typeReference) {
@@ -1142,7 +1155,7 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
         }
         // All uppercase names are not fields, but utility methods.
         // TODO: It seems we also run into this, in case of using enum constants in type-switches.
-        else if (variableLiteralName.equals(variableLiteralName.toUpperCase())) {
+        else if (variableLiteralName.equals(variableLiteralName.toUpperCase(Locale.ROOT))) {
             tracer = tracer.dive("utility");
             return toUppercaseVariableExpression(field, typeReference, variableLiteral, parserArguments, serializerArguments, serialize, suppressPointerAccess, tracer);
         }
@@ -1417,6 +1430,13 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
                             sb.append("\"").append(encoding).append("\"");
                             break;
                     }
+                } else if (isOptionalSimpleField(va)) {
+                    // An optional field of a simple type is held as a pointer, nil when it is
+                    // absent. Dereferencing it here panicked on every absent value; the helper gets
+                    // the pointer instead and decides what an absent value means, as the Java
+                    // helper gets null (opcua's utf8LengthToPascalLength(null) is -1).
+                    tracer = tracer.dive("optional simple field as pointer");
+                    sb.append(toVariableExpression(field, typeReference, va, parserArguments, serializerArguments, serialize, true));
                 } else {
                     sb.append(toVariableExpression(field, typeReference, va, parserArguments, serializerArguments, serialize, suppressPointerAccess));
                 }
@@ -1441,6 +1461,22 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
         }
         sb.append(")");
         return tracer + sb.toString();
+    }
+
+    /**
+     * Whether the literal names an optional field of a simple type of the current type, used as it
+     * is (no child access). Such a field is generated as a pointer.
+     */
+    private boolean isOptionalSimpleField(VariableLiteral variableLiteral) {
+        if (variableLiteral.getChild().isPresent() || !thisType.isComplexTypeDefinition()) {
+            return false;
+        }
+        return thisType.asComplexTypeDefinition()
+            .orElseThrow(IllegalStateException::new)
+            .getPropertyFieldByName(variableLiteral.getName())
+            .flatMap(propertyField -> propertyField.asOptionalField())
+            .filter(optionalField -> !optionalField.getType().isComplexTypeReference())
+            .isPresent();
     }
 
     private String toCastVariableExpression(Field field, TypeReference typeReference, VariableLiteral variableLiteral, List<Argument> parserArguments, List<Argument> serializerArguments, boolean serialize, boolean suppressPointerAccess, Tracer tracer) {
@@ -2003,7 +2039,8 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
                 // No explicit encoding was defined on the field. If it's a string field, default
                 // to UTF8 so the generated (de-)serializers don't fall back to zero-filling the
                 // allocated space (see WriteBufferByteBased.WriteString for the unmatched-encoding case).
-                if (isStringTypeField(field.getType())) {
+                // An enum field whose values are strings is written as one, so it gets the same default.
+                if (isStringTypeField(field.getType()) || isStringEnumTypeField(field.getType())) {
                     emitCodegenRequiredImports();
                     sb.append(", codegen.WithEncoding(\"UTF8\")");
                 }

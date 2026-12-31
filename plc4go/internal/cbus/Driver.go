@@ -22,24 +22,19 @@ package cbus
 import (
 	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/rs/zerolog"
 
 	"github.com/apache/plc4x/plc4go/pkg/api"
-	readWriteModel "github.com/apache/plc4x/plc4go/protocols/cbus/readwrite/model"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
-	"github.com/apache/plc4x/plc4go/spi/transactions"
 	"github.com/apache/plc4x/plc4go/spi/transports"
-	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
 type Driver struct {
 	_default.DefaultDriver
 
-	tm                      transactions.RequestTransactionManager
 	awaitSetupComplete      bool
 	awaitDisconnectComplete bool
 
@@ -50,13 +45,12 @@ type Driver struct {
 func NewDriver(_options ...options.WithOption) plc4go.PlcDriver {
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
 	driver := &Driver{
-		tm:                      transactions.NewRequestTransactionManager(1, _options...),
 		awaitSetupComplete:      true,
 		awaitDisconnectComplete: true,
 		log:                     customLogger,
 		_options:                _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "c-bus", "Clipsal Bus", "tcp", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "c-bus", "Clipsal Bus", CBusDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -76,7 +70,9 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Errorf("couldn't find transport for given transport url %v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	driverOptions["defaultTcpPort"] = []string{strconv.FormatUint(uint64(readWriteModel.Constant_CBUSTCPDEFAULTPORT), 10)}
+	for key, value := range CBusDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
@@ -111,11 +107,16 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		codec, configuration,
 		driverContext,
 		d.GetPlcTagHandler(),
-		d.tm, driverOptions,
+		driverOptions,
 		append(d._options, options.WithCustomLogger(connectionLog))...,
 	)
 	connectionLog.Debug().Msg("created connection, connecting now")
 	if err := connection.Connect(ctx); err != nil {
+		// The caller gets no connection to close, so close it here: the codec may have connected before the
+		// connection setup failed, and its workers, its monitor channels and the transport would stay open.
+		if closeErr := connection.Close(); closeErr != nil {
+			connectionLog.Warn().Err(closeErr).Msg("Error closing the connection that failed to connect")
+		}
 		return nil, errors.Wrap(err, "Error connecting connection")
 	}
 	return connection, nil
@@ -127,14 +128,4 @@ func (d *Driver) SetAwaitSetupComplete(awaitComplete bool) {
 
 func (d *Driver) SetAwaitDisconnectComplete(awaitComplete bool) {
 	d.awaitDisconnectComplete = awaitComplete
-}
-
-func (d *Driver) Close() error {
-	defer utils.StopWarn(d.log)()
-	d.log.Trace().Msg("Closing driver")
-	d.log.Trace().Msg("Closing transaction manager")
-	if err := d.tm.Close(); err != nil {
-		return errors.Wrap(err, "error closing transaction manager")
-	}
-	return nil
 }

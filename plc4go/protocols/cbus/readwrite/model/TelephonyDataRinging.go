@@ -234,6 +234,13 @@ func (m *_TelephonyDataRinging) parse(ctx context.Context, readBuffer utils.Read
 	if pullErr := readBuffer.PullContext("TelephonyDataRinging"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for TelephonyDataRinging")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("TelephonyDataRinging")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -242,6 +249,11 @@ func (m *_TelephonyDataRinging) parse(ctx context.Context, readBuffer utils.Read
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing reserved field"))
 	}
 	m.reservedField0 = reservedField0
+
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (2))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a telephony event is shorter than its argument and the byte before its number"})
+	}
 
 	number, err := ReadSimpleField(ctx, "number", ReadString(readBuffer, uint32(int32((int32(commandTypeContainer.NumBytes())-int32(int32(2))))*int32(int32(8)))), codegen.WithEncoding("UTF8"))
 	if err != nil {

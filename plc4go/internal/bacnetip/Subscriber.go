@@ -48,11 +48,14 @@ import (
 //go:generate go tool plc4xGenerator -type=Subscriber
 type Subscriber struct {
 	connection *Connection
-	consumers  map[*spiModel.DefaultPlcConsumerRegistration]apiModel.PlcSubscriptionEventConsumer
+	// consumers is written by Register and Unregister on the application's goroutines and read
+	// for every COV notification the codec delivers: consumersMutex guards it.
+	consumers      map[*spiModel.DefaultPlcConsumerRegistration]apiModel.PlcSubscriptionEventConsumer `hasLocker:"consumersMutex"`
+	consumersMutex sync.RWMutex
 
 	// handles indexes active SubscriptionHandles by their subscriberProcessId so
 	// incoming COV notifications can be routed in O(1).
-	handles   map[uint32]*SubscriptionHandle
+	handles   map[uint32]*SubscriptionHandle `hasLocker:"handlesMu"`
 	handlesMu sync.RWMutex
 
 	wg sync.WaitGroup `ignore:"true"`
@@ -231,7 +234,7 @@ func (m *Subscriber) sendSubscribeCOV(ctx context.Context, handle *SubscriptionH
 	)
 	invokeId := m.connection.invokeIdGenerator.getAndIncrement()
 	apdu := readWriteModel.NewAPDUConfirmedRequest(
-		false, false, true,
+		false, false, m.connection.driverContext.acceptsSegmentedResponses(),
 		m.connection.driverContext.maxSegmentsAccepted,
 		m.connection.driverContext.maxApduLengthAccepted,
 		invokeId, nil, nil,
@@ -239,10 +242,11 @@ func (m *Subscriber) sendSubscribeCOV(ctx context.Context, handle *SubscriptionH
 	)
 
 	// Synchronous round-trip: we block until SendRequest dispatches the
-	// SimpleAck back through the codec. Phase 5 will replace this with a real
-	// transaction-manager-backed retry loop honoring ApduTimeoutMs/Retries.
+	// SimpleAck back through the codec, waiting up to apdu-timeout-ms per
+	// attempt and retrying up to apdu-retries times.
 	done := make(chan apiModel.PlcResponseCode, 1)
-	err := m.connection.messageCodec.SendRequest(ctx, "subscribe-cov", wrapAPDU(apdu, true, m.connection.routedDest),
+	err := sendConfirmedWithRetries(ctx, m.connection.messageCodec, "subscribe-cov", wrapAPDU(apdu, true, m.connection.routedDest),
+		m.connection.driverContext,
 		func(message spi.Message) bool {
 			return m.acceptsResponse(message, invokeId)
 		},
@@ -313,14 +317,12 @@ func (m *Subscriber) acceptsResponse(message spi.Message, invokeId uint8) bool {
 
 // HandleConfirmedCOVNotification is invoked by Connection's message loop when a
 // ConfirmedCOVNotification APDU arrives. It looks up the SubscriptionHandle by
-// subscriber-process-id and fans out a SubscriptionEvent to every consumer
-// registered against that handle. The caller is responsible for sending the
-// APDUSimpleAck reply back to the publisher.
+// subscriber-process-id and monitored object (notificationHandle) and fans out a
+// SubscriptionEvent to every consumer registered against that handle. The caller
+// is responsible for sending the APDUSimpleAck reply back to the publisher.
 func (m *Subscriber) HandleConfirmedCOVNotification(req readWriteModel.BACnetConfirmedServiceRequestConfirmedCOVNotification) {
-	processId := uint32(req.GetSubscriberProcessIdentifier().GetPayload().GetActualValue())
-	handle := m.lookupHandle(processId)
+	handle := m.notificationHandle("Confirmed", req.GetSubscriberProcessIdentifier(), req.GetMonitoredObjectIdentifier())
 	if handle == nil {
-		m.log.Debug().Uint32("processId", processId).Msg("Confirmed COV notification for unknown subscriber")
 		return
 	}
 	m.dispatchNotification(handle, req.GetListOfValues())
@@ -329,18 +331,69 @@ func (m *Subscriber) HandleConfirmedCOVNotification(req readWriteModel.BACnetCon
 // HandleUnconfirmedCOVNotification mirrors HandleConfirmedCOVNotification for
 // the unconfirmed variant. No reply is sent.
 func (m *Subscriber) HandleUnconfirmedCOVNotification(req readWriteModel.BACnetUnconfirmedServiceRequestUnconfirmedCOVNotification) {
-	processId := uint32(req.GetSubscriberProcessIdentifier().GetPayload().GetActualValue())
-	handle := m.lookupHandle(processId)
+	handle := m.notificationHandle("Unconfirmed", req.GetSubscriberProcessIdentifier(), req.GetMonitoredObjectIdentifier())
 	if handle == nil {
-		m.log.Debug().Uint32("processId", processId).Msg("Unconfirmed COV notification for unknown subscriber")
 		return
 	}
 	m.dispatchNotification(handle, req.GetListOfValues())
 }
 
+// notificationHandle returns the handle a COV notification is for: the one with its subscriber
+// process id that also monitors the notification's object, or nil.
+//
+// The process id alone does not identify the subscription. The ids restart at 1 with every
+// connection, so a device that still holds a subscription an earlier connection made (until its
+// lifetime runs out) keeps notifying the same address with an id this connection has since given
+// to another object, and a socket left unconnected (foreign-device registration) hears every
+// device, not only its own. A notification for another object is dropped instead of being
+// reported as the value of the handle's tag.
+func (m *Subscriber) notificationHandle(kind string, processIdentifier readWriteModel.BACnetContextTagUnsignedInteger, monitored readWriteModel.BACnetContextTagObjectIdentifier) *SubscriptionHandle {
+	var processId uint32
+	if processIdentifier != nil {
+		processId = uint32(processIdentifier.GetPayload().GetActualValue())
+	}
+	handle := m.lookupHandle(processId)
+	if handle == nil {
+		m.log.Debug().Uint32("processId", processId).Msgf("%s COV notification for unknown subscriber", kind)
+		return nil
+	}
+	if !handle.monitors(monitored) {
+		event := m.log.Debug().Uint32("processId", processId).Str("tagName", handle.tagName)
+		if monitored != nil {
+			event = event.Uint16("objectType", objectIdentifierType(monitored)).Uint32("instance", monitored.GetInstanceNumber())
+		}
+		event.Msgf("%s COV notification for an object this subscription does not monitor", kind)
+		return nil
+	}
+	return handle
+}
+
+// monitors reports whether monitored is the object this handle subscribed to, compared the way
+// SubscribeCOV encoded it (raw object type, proprietary types included, and instance).
+func (h *SubscriptionHandle) monitors(monitored readWriteModel.BACnetContextTagObjectIdentifier) bool {
+	tag, ok := h.tag.(BacNetPlcTag)
+	if !ok || tag == nil || monitored == nil {
+		return false
+	}
+	id := tag.GetObjectId()
+	if id.ObjectIdType == nil && id.ObjectIdTypeProprietary == nil {
+		return false
+	}
+	return objectIdentifierType(monitored) == id.getId() && monitored.GetInstanceNumber() == id.ObjectIdInstance
+}
+
+// objectIdentifierType is the raw object type of an object identifier: the proprietary type
+// number for a vendor-proprietary type.
+func objectIdentifierType(id readWriteModel.BACnetContextTagObjectIdentifier) uint16 {
+	if payload := id.GetPayload(); payload.GetIsProprietary() {
+		return payload.GetProprietaryValue()
+	}
+	return uint16(id.GetObjectType())
+}
+
 // dispatchNotification converts the list of (property, value) pairs into a
 // PlcValue and pushes a SubscriptionEvent to every consumer that's registered
-// against this handle.
+// against this handle, and to no other.
 func (m *Subscriber) dispatchNotification(handle *SubscriptionHandle, listOfValues readWriteModel.BACnetPropertyValues) {
 	values := map[string]apiValues.PlcValue{}
 	propertyValues := listOfValues.GetData()
@@ -378,9 +431,42 @@ func (m *Subscriber) dispatchNotification(handle *SubscriptionHandle, listOfValu
 	types := map[string]apiModel.PlcSubscriptionType{handle.tagName: handle.subscriptionType}
 	intervals := map[string]time.Duration{handle.tagName: handle.interval}
 	event := NewSubscriptionEvent(tags, types, intervals, codes, map[string]string{}, map[string]string{}, values)
-	for _, consumer := range m.consumers {
+	for _, consumer := range m.consumerSnapshot(handle) {
 		consumer(&event)
 	}
+}
+
+// consumerSnapshot copies the consumers registered for handle, so they are called without the
+// lock held: a consumer may (un)register consumers while it is called. A registration names the
+// handle either as the *SubscriptionHandle (handle.Register, which pre-registered consumers use)
+// or as the handle the subscription response returned, its embedded DefaultPlcSubscriptionHandle.
+func (m *Subscriber) consumerSnapshot(handle *SubscriptionHandle) []apiModel.PlcSubscriptionEventConsumer {
+	m.consumersMutex.RLock()
+	defer m.consumersMutex.RUnlock()
+	var consumers []apiModel.PlcSubscriptionEventConsumer
+	for registration, consumer := range m.consumers {
+		if registersFor(registration, handle) {
+			consumers = append(consumers, consumer)
+		}
+	}
+	return consumers
+}
+
+// registersFor reports whether registration lists handle.
+func registersFor(registration *spiModel.DefaultPlcConsumerRegistration, handle *SubscriptionHandle) bool {
+	for _, registered := range registration.GetSubscriptionHandles() {
+		switch registered := registered.(type) {
+		case *SubscriptionHandle:
+			if registered == handle {
+				return true
+			}
+		case *spiModel.DefaultPlcSubscriptionHandle:
+			if registered == handle.DefaultPlcSubscriptionHandle {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // storeHandle / removeHandle / lookupHandle / findHandle: process-id-indexed
@@ -428,10 +514,14 @@ func (m *Subscriber) findHandle(needle apiModel.PlcSubscriptionHandle) *Subscrip
 
 func (m *Subscriber) Register(consumer apiModel.PlcSubscriptionEventConsumer, handles []apiModel.PlcSubscriptionHandle) apiModel.PlcConsumerRegistration {
 	consumerRegistration := spiModel.NewDefaultPlcConsumerRegistration(m, consumer, handles...)
+	m.consumersMutex.Lock()
+	defer m.consumersMutex.Unlock()
 	m.consumers[consumerRegistration.(*spiModel.DefaultPlcConsumerRegistration)] = consumer
 	return consumerRegistration
 }
 
 func (m *Subscriber) Unregister(registration apiModel.PlcConsumerRegistration) {
+	m.consumersMutex.Lock()
+	defer m.consumersMutex.Unlock()
 	delete(m.consumers, registration.(*spiModel.DefaultPlcConsumerRegistration))
 }

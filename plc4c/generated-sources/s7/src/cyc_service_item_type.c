@@ -175,8 +175,15 @@ if( syntaxId == 0xb0 ) { /* CycServiceItemDbReadType */
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numberOfAreas;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numberOfAreas);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_sub_item* _value = NULL;
       _res = plc4c_s7_read_write_sub_item_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {
@@ -254,9 +261,10 @@ plc4c_return_code plc4c_s7_read_write_cyc_service_item_type_serialize(plc4x_spi_
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->cyc_service_item_db_read_type_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->cyc_service_item_db_read_type_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_sub_item* _value = (plc4c_s7_read_write_sub_item*) plc4c_utils_list_get_value(_message->cyc_service_item_db_read_type_items, curItem);
       _res = plc4c_s7_read_write_sub_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -321,8 +329,8 @@ uint16_t plc4c_s7_read_write_cyc_service_item_type_length_in_bits(plc4x_spi_cont
 
   // Array field
   if(_message->cyc_service_item_db_read_type_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->cyc_service_item_db_read_type_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->cyc_service_item_db_read_type_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->cyc_service_item_db_read_type_items, curItem);
       lengthInBits += plc4c_s7_read_write_sub_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_sub_item*) curElement);
     }

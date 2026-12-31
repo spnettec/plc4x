@@ -39,6 +39,7 @@ from plc4py.drivers.modbus.ModbusDevice import ModbusDevice
 from plc4py.drivers.modbus.ModbusProtocol import ModbusProtocol
 from plc4py.drivers.modbus.ModbusTag import ModbusTagBuilder
 from plc4py.drivers.PlcDriverLoader import PlcDriverLoader
+from plc4py.protocols.modbus.ModbusOptions import MODBUS_TCP_TRANSPORT_DECLARATIONS
 from plc4py.spi.messages.PlcReader import DefaultPlcReader
 from plc4py.spi.messages.PlcRequest import (
     DefaultReadRequestBuilder,
@@ -91,6 +92,26 @@ class ModbusConnection(PlcConnection, DefaultPlcReader, DefaultPlcWriter):
         """
         # Extract configuration from the given url
         config = ModbusConfiguration(url)
+        # Refuse a transport plc4py does not have rather than connect over TCP
+        transports = {
+            transport.code: transport for transport in MODBUS_TCP_TRANSPORT_DECLARATIONS
+        }
+        transport_declaration = transports.get(config.transport.lower())
+        if transport_declaration is None or transport_declaration.not_here is not None:
+            reason = (
+                f": {transport_declaration.not_here}"
+                if transport_declaration is not None
+                else ""
+            )
+            supported = ", ".join(
+                f"'{code}'"
+                for code, transport in transports.items()
+                if transport.not_here is None
+            )
+            raise ValueError(
+                f"The transport '{config.transport}' is not supported by the plc4py Modbus driver{reason}. "
+                f"Supported: {supported}."
+            )
         # Create a future to manage the creation of the TCP connection
         loop = asyncio.get_running_loop()
         connection_future = loop.create_future()
@@ -116,6 +137,13 @@ class ModbusConnection(PlcConnection, DefaultPlcReader, DefaultPlcWriter):
         # If the creation succeeds, return a ModbusConnection object
         # using the configuration from the url provided and the transport
         return ModbusConnection(config, transport)
+
+    def _read_timeout_s(self) -> float:
+        # request-timeout-ms bounds every request, as in plc4j and plc4go
+        return self._configuration.options.request_timeout_ms / 1000
+
+    def _write_timeout_s(self) -> float:
+        return self._configuration.options.request_timeout_ms / 1000
 
     async def execute(self, request: PlcRequest) -> PlcResponse:
         """
@@ -204,6 +232,6 @@ class ModbusDriverLoader(PlcDriverLoader):
 
         The key is used by PlcDriverManager to identify the driver.
 
-        :return str: Unique key for the Modbus driver
+        :return str: Unique key for the Modbus driver: the protocol code of plc4j and plc4go
         """
-        return "modbus"
+        return "modbus-tcp"

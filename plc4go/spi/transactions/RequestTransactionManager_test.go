@@ -23,6 +23,7 @@ import (
 	"container/list"
 	"context"
 	"fmt"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -34,7 +35,25 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/pool"
 )
 
+// The package's init starts the shared executor and nothing else. It also started a goroutine that caught SIGINT and
+// SIGTERM to stop the executor: that turned off their default action, so a program using plc4go no longer ended on
+// Ctrl-C or on its service manager's SIGTERM, and the goroutine started the os/signal loop at some point after init,
+// which goroutine leak checks in driver tests then counted as a leak.
+func Test_init_startsNoSignalHandler(t *testing.T) {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	assert.NotContains(t, string(buf), "created by github.com/apache/plc4x/plc4go/spi/transactions.init")
+}
+
 func TestNewRequestTransactionManager(t *testing.T) {
+	customExecutor := NewMockExecutor(t)
 	type args struct {
 		numberOfConcurrentRequests       int
 		requestTransactionManagerOptions []options.WithOption
@@ -51,8 +70,7 @@ func TestNewRequestTransactionManager(t *testing.T) {
 				require.IsType(t, &requestTransactionManager{}, rtm)
 				rtmi := rtm.(*requestTransactionManager)
 				assert.NotNil(t, rtm)
-				assert.NotNil(t, rtmi.executor)
-				assert.Same(t, rtmi.executor, sharedExecutorInstance)
+				assert.Nil(t, rtmi.executor, "without a custom executor the manager runs on the shared one")
 				assert.NotNil(t, rtmi.workLog)
 				assert.NotNil(t, rtmi.ctx)
 				assert.NotNil(t, rtmi.cancelCtx)
@@ -61,18 +79,17 @@ func TestNewRequestTransactionManager(t *testing.T) {
 		},
 		{
 			name: "just create one with option",
-			args: args{
-				numberOfConcurrentRequests: 2,
-				requestTransactionManagerOptions: []options.WithOption{
-					WithCustomExecutor(sharedExecutorInstance),
-				},
+			setup: func(t *testing.T, args *args) {
+				args.numberOfConcurrentRequests = 2
+				args.requestTransactionManagerOptions = []options.WithOption{
+					WithCustomExecutor(customExecutor),
+				}
 			},
 			wantAssert: func(t *testing.T, rtm RequestTransactionManager) bool {
 				require.IsType(t, &requestTransactionManager{}, rtm)
 				rtmi := rtm.(*requestTransactionManager)
 				assert.NotNil(t, rtm)
-				assert.NotNil(t, rtmi.executor)
-				assert.Same(t, rtmi.executor, sharedExecutorInstance)
+				assert.Same(t, customExecutor, rtmi.executor)
 				assert.NotNil(t, rtmi.workLog)
 				assert.NotNil(t, rtmi.ctx)
 				assert.NotNil(t, rtmi.cancelCtx)
@@ -106,9 +123,8 @@ func TestWithCustomExecutor(t *testing.T) {
 		{
 			name: "with a option",
 			args: args{
-				executor: sharedExecutorInstance,
+				executor: NewMockExecutor(t),
 			},
-			want: WithCustomExecutor(sharedExecutorInstance),
 		},
 	}
 	for _, tt := range tests {
@@ -402,7 +418,6 @@ func Test_requestTransactionManager_processWorklog(t *testing.T) {
 					l.PushBack(&requestTransaction{})
 					return *l
 				}(),
-				executor: sharedExecutorInstance,
 			},
 			setup: func(t *testing.T, fields *fields) {
 				fields.executor = pool.NewFixedSizeExecutor(10, 10, options.WithCustomLogger(produceTestingLogger(t)))
@@ -427,7 +442,6 @@ func Test_requestTransactionManager_processWorklog(t *testing.T) {
 					l.PushBack(r2)
 					return *l
 				}(),
-				executor: sharedExecutorInstance,
 			},
 			setup: func(t *testing.T, fields *fields) {
 				fields.executor = pool.NewFixedSizeExecutor(10, 10, options.WithCustomLogger(produceTestingLogger(t)))
@@ -773,4 +787,69 @@ func Test_requestTransactionManager_Close_leavesACallerSuppliedExecutorAlone(t *
 		t.Error("the second manager never got its transaction run")
 	}
 	assert.NoError(t, second.Close())
+}
+
+func Test_requestTransactionManager_endRequest_unknownTransactionLeavesTheManagerUsable(t *testing.T) {
+	rtm := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
+
+	// A transaction still on the wire when its manager closes - a connection closed or invalidated with a
+	// request in flight - ends afterwards, when its reply, its timeout or the disconnect comes in. Close has
+	// forgotten it by then, so ending it reports an unknown transaction; it must not leave the manager
+	// locked, or the next Close, the connection's own included, never returns.
+	running := make(chan RequestTransaction)
+	transaction := rtm.StartTransaction("in flight while the manager closes")
+	transaction.Submit("in flight while the manager closes", func(_ context.Context, transaction RequestTransaction) {
+		running <- transaction
+	})
+	var inFlight RequestTransaction
+	select {
+	case inFlight = <-running:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the transaction never ran")
+	}
+	require.NoError(t, rtm.Close())
+	assert.Error(t, inFlight.EndRequest(), "the manager closed, so the transaction is unknown to it")
+
+	closed := make(chan error, 1)
+	go func() {
+		closed <- rtm.Close()
+	}()
+	select {
+	case err := <-closed:
+		assert.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("ending an unknown transaction left the manager locked")
+	}
+}
+
+func Test_requestTransactionManager_Close_failsTheQueuedTransactions(t *testing.T) {
+	rtm := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
+
+	// The first transaction holds the only slot - a request on the wire that is never answered - so the second
+	// one queues behind it. Closing the manager starts neither of them again: the queued one must not wait
+	// out its caller's context for a slot that never comes.
+	inFlight := rtm.StartTransaction("in flight")
+	inFlightRunning := make(chan struct{})
+	inFlight.Submit("in flight", func(context.Context, RequestTransaction) {
+		close(inFlightRunning)
+	})
+	select {
+	case <-inFlightRunning:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first transaction never ran")
+	}
+	queued := rtm.StartTransaction("queued")
+	queued.Submit("queued", func(context.Context, RequestTransaction) {
+		t.Error("the queued transaction ran after the manager closed")
+	})
+
+	require.NoError(t, rtm.Close())
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started := time.Now()
+	err := queued.AwaitCompletion(ctx)
+	assert.ErrorContains(t, err, "shutdown")
+	assert.Less(t, time.Since(started), time.Second, "the queued transaction waited for its context instead of failing")
+	assert.True(t, queued.IsCompleted())
 }

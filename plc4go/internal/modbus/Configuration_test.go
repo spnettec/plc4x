@@ -59,7 +59,7 @@ func TestParseFromOptions_unitIdentifier(t *testing.T) {
 	assert.Equal(t, uint8(9), parseConfiguration(t, map[string][]string{"default-unit-identifier": {"9"}}).unitIdentifier)
 
 	// The old spelling no longer binds; the default stands.
-	assert.Equal(t, defaultUnitIdentifier, parseConfiguration(t, map[string][]string{"unit-identifier": {"9"}}).unitIdentifier)
+	assert.Equal(t, DefaultModbusTcpOptions().DefaultUnitIdentifier, parseConfiguration(t, map[string][]string{"unit-identifier": {"9"}}).unitIdentifier)
 }
 
 func TestParseFromOptions_defaultPayloadByteOrder(t *testing.T) {
@@ -95,9 +95,9 @@ func TestParseFromOptions_maxPerRequest(t *testing.T) {
 	assert.Equal(t, uint16(20), configuration.maxRegistersPerRequest)
 
 	// Each stands on its own; naming one leaves the other at its default.
-	assert.Equal(t, defaultMaxRegistersPerRequest,
+	assert.Equal(t, DefaultModbusTcpOptions().MaxRegistersPerRequest,
 		parseConfiguration(t, map[string][]string{"max-coils-per-request": {"64"}}).maxRegistersPerRequest)
-	assert.Equal(t, defaultMaxCoilsPerRequest,
+	assert.Equal(t, DefaultModbusTcpOptions().MaxCoilsPerRequest,
 		parseConfiguration(t, map[string][]string{"max-registers-per-request": {"20"}}).maxCoilsPerRequest)
 }
 
@@ -139,6 +139,14 @@ func TestParseFromOptions_clampsPerRequestCeilings(t *testing.T) {
 	}
 }
 
+// single-coil-write is off unless the connection string turns it on, as in plc4j.
+func TestParseFromOptions_singleCoilWrite(t *testing.T) {
+	assert.False(t, parseConfiguration(t, map[string][]string{}).singleCoilWrite)
+	assert.True(t, parseConfiguration(t, map[string][]string{"single-coil-write": {"true"}}).singleCoilWrite)
+	assert.False(t, parseConfiguration(t, map[string][]string{"single-coil-write": {"false"}}).singleCoilWrite)
+	assert.True(t, parseConfiguration(t, map[string][]string{"single-coil-write": {"TRUE"}}).singleCoilWrite)
+}
+
 func TestParseFromOptions_rejectsBadValues(t *testing.T) {
 	for _, test := range []struct {
 		name              string
@@ -153,6 +161,8 @@ func TestParseFromOptions_rejectsBadValues(t *testing.T) {
 		{"coils per request that isn't a number", map[string][]string{"max-coils-per-request": {"lots"}}},
 		{"registers per request that isn't a number", map[string][]string{"max-registers-per-request": {"lots"}}},
 		{"coils per request beyond a uint16", map[string][]string{"max-coils-per-request": {"65536"}}},
+		{"single-coil-write that isn't a boolean", map[string][]string{"single-coil-write": {"sometimes"}}},
+		{"single-coil-write as a number, which plc4j reads as false", map[string][]string{"single-coil-write": {"1"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := ParseFromOptions(zerolog.Nop(), test.connectionOptions)
@@ -192,4 +202,39 @@ func TestWithRequestTimeout(t *testing.T) {
 		cancel()
 		assert.Error(t, ctx.Err())
 	})
+}
+
+// The defaults modbus.options declares are what DefaultConfiguration builds on, so they have to be
+// valid here, and the per-request ceilings have to be the ones the modbus specification imposes:
+// merging up to them asks for the largest request that can be answered at all.
+func TestTheDefaultsAreValid(t *testing.T) {
+	_, err := configurationFrom(zerolog.Nop(), DefaultModbusTcpOptions())
+	require.NoError(t, err)
+	assert.Equal(t, uint16(maxCoilQuantity), DefaultModbusTcpOptions().MaxCoilsPerRequest)
+	assert.Equal(t, uint16(maxRegisterQuantity), DefaultModbusTcpOptions().MaxRegistersPerRequest)
+}
+
+// Every byte order modbus.options lets a connection string name is one this driver knows, and the
+// other way round: a value one has and the other lacks would be documented and refused, or
+// accepted and undocumented.
+func TestEveryDeclaredByteOrderIsKnown(t *testing.T) {
+	declared := map[string]bool{}
+	for _, value := range ModbusByteOrderValues {
+		_, ok := ByteOrderByName(string(value))
+		assert.True(t, ok, "modbus.options declares %s, which ByteOrder does not know", value)
+		declared[string(value)] = true
+	}
+	for _, name := range byteOrderNames {
+		assert.True(t, declared[name], "ByteOrder knows %s, which modbus.options does not declare", name)
+	}
+}
+
+// ParseFromOptions reads the modbus-tcp options for all three drivers, which is only right while
+// modbus.options declares the same ones for each. The conversions do not compile unless the three
+// option structs have the same fields.
+func TestTheThreeDriversDeclareTheSameOptions(t *testing.T) {
+	assert.Equal(t, ModbusTcpOptionsDeclarations, ModbusRtuOptionsDeclarations)
+	assert.Equal(t, ModbusTcpOptionsDeclarations, ModbusAsciiOptionsDeclarations)
+	assert.Equal(t, DefaultModbusTcpOptions(), ModbusTcpOptions(DefaultModbusRtuOptions()))
+	assert.Equal(t, DefaultModbusTcpOptions(), ModbusTcpOptions(DefaultModbusAsciiOptions()))
 }

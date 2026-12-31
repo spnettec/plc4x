@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_REGULATING_STEP_COMMAND(address uint32, rco
 		Rco:                                  rco,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
@@ -252,6 +253,13 @@ func (m *_InformationObjectWithoutTime_REGULATING_STEP_COMMAND) parse(ctx contex
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_REGULATING_STEP_COMMAND"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_REGULATING_STEP_COMMAND")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_REGULATING_STEP_COMMAND")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

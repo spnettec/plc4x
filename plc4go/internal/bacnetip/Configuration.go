@@ -20,29 +20,18 @@
 package bacnetip
 
 import (
-	"reflect"
-	"strconv"
+	"time"
 
 	"github.com/rs/zerolog"
 
-	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
-// Configuration captures driver-level options parsed from the connection URL.
-// String/uint/bool fields are populated reflectively from driverOptions keyed by
-// title-cased field name (e.g. "LocalDeviceId").
+// Configuration captures driver-level options parsed from the connection URL, declared in
+// bacnetip.options under kebab-case names (max-apdu-length-accepted for MaxApduLengthAccepted).
 //
 //go:generate go tool plc4xGenerator -type=Configuration
 type Configuration struct {
-	// LocalDeviceId is the BACnet device-instance number this driver claims when issuing
-	// IAm and identifying itself in confirmed-request initiators. Range 0..4194303.
-	LocalDeviceId uint32
-
-	// LocalNetworkNumber is the BACnet network number for this driver's NPDU source
-	// address. 0 means "same network as the destination" (i.e. local IP segment).
-	LocalNetworkNumber uint16
-
 	// MaxApduLengthAccepted is the largest APDU we will accept from peers, in octets.
 	// Default 1476 (the largest fragment that fits a standard Ethernet MTU). Used to
 	// derive MaxApduLengthAccepted enum constants at runtime.
@@ -56,24 +45,12 @@ type Configuration struct {
 	// segmented response. Default 16.
 	MaxSegmentsAccepted uint8
 
-	// VendorId is the BACnet Vendor Id this driver advertises. Apache PLC4X uses 0x4D4D
-	// ("MM") by convention until a real allocation is registered with ASHRAE.
-	VendorId uint16
+	// ApduTimeout is how long each attempt of a confirmed request that is not sent
+	// in segments waits for its answer (read, write, SubscribeCOV).
+	ApduTimeout time.Duration
 
-	// ForeignDeviceBBMD, when non-empty (host:port), enables BBMD foreign-device
-	// registration at connect time so the driver can interoperate across IP subnets.
-	ForeignDeviceBBMD string
-
-	// ForeignDeviceTTL is the BBMD registration TTL in seconds. The driver re-registers
-	// at TTL/2 to keep the foreign-device entry alive.
-	ForeignDeviceTTL uint16
-
-	// ApduTimeoutMs is the per-request timeout in milliseconds before the transaction
-	// manager surfaces a timeout error.
-	ApduTimeoutMs uint32
-
-	// ApduRetries is the number of transparent retransmits attempted on confirmed
-	// services before failing the request.
+	// ApduRetries is how often a confirmed request (or a segment of a segmented
+	// request) is sent again when the device does not answer or acknowledge it.
 	ApduRetries uint8
 
 	// CovLifetimeSeconds is the default SubscribeCOV lifetime (and refresh interval will
@@ -83,11 +60,6 @@ type Configuration struct {
 	// DiscoveryTimeoutSeconds bounds the WhoIs broadcast wait time. Replaces the older
 	// hardcoded 60-second wait inherited from the alpha discoverer.
 	DiscoveryTimeoutSeconds uint32
-
-	// StaticDevices lets users seed the DeviceInfoCache with peers that won't respond to
-	// WhoIs (e.g. routed devices on a network with no BBMD). Comma-separated entries
-	// of the form "<deviceId>@<network>:<host>:<port>".
-	StaticDevices string
 
 	// RemoteNetwork is the BACnet network number of this connection's target device
 	// when it sits behind a BACnet router (ASHRAE 135 clause 6). The connection's
@@ -120,80 +92,80 @@ type Configuration struct {
 	PeerSegmentationSupported string
 }
 
-// ParseFromOptions populates a Configuration from the connection-URL query options,
-// applying defaults for any field the user did not set explicitly. Field names
-// are matched case-insensitively so users can write "localDeviceId", "LocalDeviceId",
-// or "localdeviceid" interchangeably in the connection string.
+// ParseFromOptions reads the connection options out of a parsed connection string and reports the ones
+// nothing read.
+//
+// What the options are called, their types, ranges and defaults is declared in bacnetip.options and read by
+// the generated ParseBacnetIpOptions (bacnetip_options.go); only the names and values written there are taken.
 func ParseFromOptions(log zerolog.Logger, optionsMap map[string][]string) (Configuration, error) {
-	return parseFromOptions(log, optionsMap, true)
+	parsed, err := parseOptions(log, optionsMap, true)
+	if err != nil {
+		return Configuration{}, err
+	}
+	return configurationFrom(parsed), nil
 }
 
 // ParseFromOptionsQuietly is ParseFromOptions without the report of options nothing read.
 //
-// This driver parses the same options twice: the driver reads them early to give the discoverer
-// its timeout, and the connection reads them again when it is built. Reporting from both printed
-// every warning twice, so one bad option told the operator about itself twice - which reads like
-// two problems. The connection's parse is the one that reports, being the one whose result the
-// connection actually uses.
+// This driver parses the same options twice: the driver reads them early to refuse a bad one and to give the
+// discoverer its timeout, and the connection reads them again when it is built.
+// Reporting from both printed every warning twice, so one bad option told the operator about itself twice -
+// which reads like two problems. The connection's parse is the one that reports, being the one whose result
+// the connection actually uses.
 func ParseFromOptionsQuietly(log zerolog.Logger, optionsMap map[string][]string) (Configuration, error) {
-	return parseFromOptions(log, optionsMap, false)
+	parsed, err := parseOptions(log, optionsMap, false)
+	if err != nil {
+		return Configuration{}, err
+	}
+	return configurationFrom(parsed), nil
 }
 
-func parseFromOptions(log zerolog.Logger, optionsMap map[string][]string, report bool) (Configuration, error) {
+// parseOptions reads the declared options, with or without the report of options nothing read.
+func parseOptions(log zerolog.Logger, optionsMap map[string][]string, report bool) (BacnetIpOptions, error) {
+	if !report {
+		log = zerolog.Nop()
+	}
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
-	reader := spiOptions.NewOptionReader(log, optionsMap).CaseInsensitive()
+	reader := spiOptions.NewOptionReader(log, optionsMap)
+	// The connection reads traceEnabled.
+	reader.Ignore("traceEnabled")
 	if report {
 		defer reader.ReportUnknown("bacnet-ip")
 	}
-
-	configuration := createDefaultConfiguration()
-	rv := reflect.ValueOf(&configuration).Elem()
-	for i := 0; i < rv.NumField(); i++ {
-		field := rv.Type().Field(i)
-		key := field.Name
-		optionValue := reader.Get(key)
-		if optionValue == "" {
-			continue
-		}
-		switch field.Type.Kind() {
-		case reflect.String:
-			rv.FieldByName(key).SetString(optionValue)
-		case reflect.Bool:
-			parsed, err := strconv.ParseBool(optionValue)
-			if err != nil {
-				return Configuration{}, errors.Wrapf(err, "Error parsing %s", key)
+	parsed, err := ParseBacnetIpOptions(reader)
+	if err != nil {
+		// The generated parser stops at the value it refuses; the declared options after it were not
+		// read, and reporting them as not known on top of the refusal would be wrong. An option plc4go
+		// does not have is still reported.
+		for _, declaration := range BacnetIpOptionsDeclarations {
+			if declaration.NotHere == "" {
+				reader.Ignore(declaration.Name)
 			}
-			rv.FieldByName(key).SetBool(parsed)
-		case reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			bits := field.Type.Bits()
-			parsed, err := strconv.ParseUint(optionValue, 0, bits)
-			if err != nil {
-				return Configuration{}, errors.Wrapf(err, "Error parsing %s", key)
-			}
-			rv.FieldByName(key).SetUint(parsed)
-		default:
-			return configuration, errors.Errorf("Configuration field kind %s not supported", field.Type.Kind())
 		}
+		return BacnetIpOptions{}, err
 	}
-	return configuration, nil
+	return parsed, nil
 }
 
-// Apache PLC4X uses 0x4D4D ("MM") as its placeholder BACnet Vendor Id; ASHRAE
-// reserves the official allocation list.
-const placeholderVendorId uint16 = 0x4D4D
-
-func createDefaultConfiguration() Configuration {
+// configurationFrom turns the declared options into the configuration a connection works with.
+func configurationFrom(parsed BacnetIpOptions) Configuration {
 	return Configuration{
-		LocalDeviceId:           260001,
-		LocalNetworkNumber:      0,
-		MaxApduLengthAccepted:   1476,
-		SegmentationSupported:   "segmented-both",
-		MaxSegmentsAccepted:     16,
-		VendorId:                placeholderVendorId,
-		ApduTimeoutMs:           3000,
-		ApduRetries:             3,
-		CovLifetimeSeconds:      600,
-		DiscoveryTimeoutSeconds: 5,
+		MaxApduLengthAccepted:     parsed.MaxApduLengthAccepted,
+		SegmentationSupported:     parsed.SegmentationSupported,
+		MaxSegmentsAccepted:       parsed.MaxSegmentsAccepted,
+		ApduTimeout:               parsed.ApduTimeout,
+		ApduRetries:               parsed.ApduRetries,
+		CovLifetimeSeconds:        parsed.CovLifetimeSeconds,
+		DiscoveryTimeoutSeconds:   parsed.DiscoveryTimeoutSeconds,
+		RemoteNetwork:             parsed.RemoteNetwork,
+		RemoteAddress:             parsed.RemoteAddress,
+		PeerMaxApduLengthAccepted: parsed.PeerMaxApduLengthAccepted,
+		PeerSegmentationSupported: parsed.PeerSegmentationSupported,
 	}
+}
+
+// createDefaultConfiguration is the configuration of a connection string that sets no option.
+func createDefaultConfiguration() Configuration {
+	return configurationFrom(DefaultBacnetIpOptions())
 }

@@ -194,13 +194,14 @@ public abstract class FreemarkerLanguageOutput implements LanguageOutput {
                 throw new GenerationException("Unable to create output directory " + outputFile.getParent());
             }
 
-            // Output the rest to that file
+            // Output the rest to that file. The generated code is checked in, so it ends its lines with LF on every
+            // platform, not with the line separator of the one it is generated on (CRLF on Windows).
             try (BufferedWriter outputFileWriter = Files.newBufferedWriter(
                 outputFile.toPath(), StandardCharsets.UTF_8)) {
                 String line;
                 while ((line = input.readLine()) != null) {
                     outputFileWriter.write(line);
-                    outputFileWriter.newLine();
+                    outputFileWriter.write('\n');
                 }
                 outputFileWriter.flush();
             }
@@ -217,6 +218,9 @@ public abstract class FreemarkerLanguageOutput implements LanguageOutput {
     private Configuration getFreemarkerConfiguration() throws GenerationException {
         Configuration configuration = new Configuration(Configuration.VERSION_2_3_28);
         configuration.setDefaultEncoding("UTF-8");
+        // Template built-ins such as ?upper_case use the configuration's locale; keep the
+        // generated code the same whatever the default locale of the build is.
+        configuration.setLocale(Locale.ROOT);
         configuration.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
         configuration.setLogTemplateExceptions(false);
         configuration.setWrapUncheckedExceptions(true);

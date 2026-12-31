@@ -154,6 +154,7 @@ func NewCipConnectionManagerRequest(classSegment PathSegment, instanceSegment Pa
 		ConnectionPaths:           connectionPaths,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 
@@ -648,6 +649,13 @@ func (m *_CipConnectionManagerRequest) parse(ctx context.Context, readBuffer uti
 	if pullErr := readBuffer.PullContext("CipConnectionManagerRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CipConnectionManagerRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CipConnectionManagerRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

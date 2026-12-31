@@ -244,6 +244,13 @@ func (m *_NetworkRoute) parse(ctx context.Context, readBuffer utils.ReadBuffer) 
 	if pullErr := readBuffer.PullContext("NetworkRoute"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for NetworkRoute")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("NetworkRoute")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
@@ -252,6 +259,11 @@ func (m *_NetworkRoute) parse(ctx context.Context, readBuffer utils.ReadBuffer) 
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'networkPCI' field"))
 	}
 	m.NetworkPCI = networkPCI
+
+	// Validation
+	if !(bool((networkPCI.GetStackDepth()) >= (1))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a network route has a stack depth of at least 1"})
+	}
 
 	additionalBridgeAddresses, err := ReadCountArrayField[BridgeAddress](ctx, "additionalBridgeAddresses", ReadComplex[BridgeAddress](BridgeAddressParseWithBuffer, readBuffer), uint64(int32(networkPCI.GetStackDepth())-int32(int32(1))), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {

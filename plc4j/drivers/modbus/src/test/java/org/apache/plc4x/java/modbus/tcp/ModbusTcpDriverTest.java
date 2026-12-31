@@ -21,6 +21,8 @@ package org.apache.plc4x.java.modbus.tcp;
 import org.apache.plc4x.java.modbus.base.tag.ModbusTag;
 import org.apache.plc4x.java.modbus.base.tag.ModbusTagHoldingRegister;
 import org.apache.plc4x.java.modbus.readwrite.Constants;
+import org.apache.plc4x.java.modbus.tcp.config.ModbusTcpUdpTransportConfiguration;
+import org.apache.plc4x.java.transport.udp.UdpTransport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -73,6 +75,11 @@ class ModbusTcpDriverTest {
 
         Set<Integer> unknownPorts = driver.defaultPorts("serial");
         assertTrue(unknownPorts.isEmpty());
+
+        // Transport codes are matched regardless of case, and no code means no default port.
+        assertTrue(driver.defaultPorts("TCP").contains(Constants.MODBUSTCPDEFAULTPORT));
+        assertTrue(driver.defaultPorts("udp").contains(Constants.MODBUSUDPDEFAULTPORT));
+        assertTrue(driver.defaultPorts(null).isEmpty());
     }
 
     @Test
@@ -85,5 +92,13 @@ class ModbusTcpDriverTest {
     @Test
     void testDiscoveryRequestBuilder() {
         assertNotNull(driver.discoveryRequestBuilder());
+    }
+
+    @Test
+    void testUdpTransportGetsTheModbusUdpConfiguration() {
+        // The UDP transport has to be configured with the driver's own class, which carries the
+        // modbus default port; anything else leaves a connection string without a port unusable.
+        assertEquals(ModbusTcpUdpTransportConfiguration.class,
+            driver.getTransportConfigurationClass(new UdpTransport()));
     }
 }

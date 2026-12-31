@@ -69,9 +69,8 @@ public class ProfinetDataItem {
                 case "TextId" -> result.textId = property.string();
                 case "Length" -> result.length = property.intValue();
                 case "UseAsBits" -> result.useAsBits = property.booleanValue();
-                // Keep rejecting scalar text where an object is required.
                 default -> {
-                    // The fork's Jackson 3 mapping tolerates vendor extension properties.
+                    // Not used by the driver.
                 }
             }
         }

@@ -18,11 +18,13 @@
  */
 package org.apache.plc4x.plugins.codegenerator.language.mspec.protocol;
 
+import org.apache.plc4x.plugins.codegenerator.language.mspec.parser.NamedInputStream;
 import org.apache.plc4x.plugins.codegenerator.protocol.Protocol;
 import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationException;
 
 import java.io.InputStream;
 import java.util.Objects;
+import java.util.Optional;
 
 public interface ProtocolHelpers extends Protocol {
 
@@ -52,7 +54,21 @@ public interface ProtocolHelpers extends Protocol {
         if (inputStream == null) {
             throw new GenerationException("Error loading " + mspecName + " schema for protocol '" + getName() + "' (path " + path + ")");
         }
-        return inputStream;
+        // Named, so the parser can say which file a syntax error is in
+        return new NamedInputStream(inputStream, path);
+    }
+
+    /**
+     * Returns the stream of the protocol's options specification, {@code <name>.options} beside the mspec, if the
+     * protocol has one (format: {@code website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc}).
+     *
+     * @return the stream, named after its path so errors can say which file they are in
+     */
+    default Optional<InputStream> getOptionsStream() {
+        String versionSubPath = getVersion().map(version -> "/v" + version).orElse("");
+        String path = "/protocols/" + getPackageName() + versionSubPath + "/" + getName() + ".options";
+        InputStream inputStream = getClass().getResourceAsStream(path);
+        return Optional.ofNullable(inputStream).map(stream -> new NamedInputStream(stream, path));
     }
 
     /**

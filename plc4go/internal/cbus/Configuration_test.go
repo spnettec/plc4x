@@ -45,7 +45,7 @@ func TestParseFromOptions(t *testing.T) {
 			name: "broken bool",
 			args: args{
 				options: map[string][]string{
-					"Srchk": {"12331"},
+					"srchk": {"12331"},
 				},
 			},
 			wantErr: assert.Error,
@@ -54,7 +54,7 @@ func TestParseFromOptions(t *testing.T) {
 			name: "broken byte",
 			args: args{
 				options: map[string][]string{
-					"MonitoredApplication2": {"true"},
+					"monitored-application-2": {"true"},
 				},
 			},
 			wantErr: assert.Error,
@@ -81,18 +81,18 @@ func TestParseFromOptions(t *testing.T) {
 			name: "check all options",
 			args: args{
 				options: map[string][]string{
-					"Srchk":                 {"false"},
-					"Exstat":                {"false"},
-					"Pun":                   {"true"},
-					"LocalSal":              {"false"},
-					"Pcn":                   {"true"},
-					"Idmon":                 {"false"},
-					"Monitor":               {"false"},
-					"Smart":                 {"false"},
-					"XonXoff":               {"true"},
-					"Connect":               {"false"},
-					"MonitoredApplication1": {"123"},
-					"MonitoredApplication2": {"123"},
+					"srchk":                   {"false"},
+					"exstat":                  {"false"},
+					"pun":                     {"true"},
+					"local-sal":               {"false"},
+					"pcn":                     {"true"},
+					"idmon":                   {"false"},
+					"monitor":                 {"false"},
+					"smart":                   {"false"},
+					"xon-xoff":                {"true"},
+					"connect":                 {"false"},
+					"monitored-application-1": {"123"},
+					"monitored-application-2": {"123"},
 				},
 			},
 			want: Configuration{
@@ -111,29 +111,6 @@ func TestParseFromOptions(t *testing.T) {
 			},
 			wantErr: assert.NoError,
 		},
-		{
-			name: "check case sensitivity",
-			args: args{
-				options: map[string][]string{
-					"srchk": {"false"},
-				},
-			},
-			want: Configuration{
-				Srchk:                 false,
-				Exstat:                true,
-				Pun:                   false,
-				LocalSal:              true,
-				Pcn:                   false,
-				Idmon:                 true,
-				Monitor:               true,
-				Smart:                 true,
-				XonXoff:               false,
-				Connect:               true,
-				MonitoredApplication1: 255,
-				MonitoredApplication2: 255,
-			},
-			wantErr: assert.NoError,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -146,8 +123,7 @@ func TestParseFromOptions(t *testing.T) {
 	}
 }
 
-// titleOptions title-cases every key in place, marker included, so the exact-match skip in
-// ReportUnknown is not enough here: the title-cased duplicate must not surface as unknown.
+// The marker of the active transport is not a connection option and is not reported.
 func TestParseFromOptions_saysNothingAboutTheActiveTransportMarker(t *testing.T) {
 	var logged bytes.Buffer
 	log := zerolog.New(&logged)
@@ -158,30 +134,122 @@ func TestParseFromOptions_saysNothingAboutTheActiveTransportMarker(t *testing.T)
 	assert.Empty(t, logged.String())
 }
 
-func Test_createDefaultConfiguration(t *testing.T) {
-	tests := []struct {
-		name string
-		want Configuration
-	}{
-		{
-			name: "default returns default",
-			want: Configuration{
-				Exstat:   true,
-				LocalSal: true,
-				Idmon:    true,
-				Monitor:  true,
-				Smart:    true,
-				Srchk:    true,
-				Connect:  true,
+// The defaults of c-bus.options are those the driver had before it was generated.
+func TestDefaultCBusOptions(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	assert.NoError(t, err)
+	assert.Equal(t, Configuration{
+		Exstat:   true,
+		LocalSal: true,
+		Idmon:    true,
+		Monitor:  true,
+		Smart:    true,
+		Srchk:    true,
+		Connect:  true,
 
-				MonitoredApplication1: 0xFF,
-				MonitoredApplication2: 0xFF,
-			},
-		},
+		MonitoredApplication1: 0xFF,
+		MonitoredApplication2: 0xFF,
+	}, configuration)
+}
+
+// The declared names, lower case with words separated by '-'.
+func TestParseFromOptions_declaredNames(t *testing.T) {
+	var logged bytes.Buffer
+	configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"srchk":                   {"false"},
+		"exstat":                  {"false"},
+		"pun":                     {"true"},
+		"local-sal":               {"false"},
+		"pcn":                     {"true"},
+		"idmon":                   {"false"},
+		"monitor":                 {"false"},
+		"smart":                   {"false"},
+		"xon-xoff":                {"true"},
+		"connect":                 {"false"},
+		"monitored-application-1": {"56"},
+		"monitored-application-2": {"0"},
+		"traceEnabled":            {"true"},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, Configuration{
+		Pun:                   true,
+		Pcn:                   true,
+		XonXoff:               true,
+		MonitoredApplication1: 56,
+		MonitoredApplication2: 0,
+	}, configuration)
+	// srchk used to be applied and reported as unknown at once, and so was traceEnabled.
+	assert.Empty(t, logged.String())
+}
+
+// Only the names c-bus.options declares are read: the field names and other spellings of a name are not
+// known, reported as such, and leave the option at its default.
+func TestParseFromOptions_otherSpellingsOfANameAreNotKnown(t *testing.T) {
+	for _, name := range []string{"Srchk", "SRCHK", "LocalSal", "localSal", "local_sal", "XonXoff", "MonitoredApplication1", "Monitor"} {
+		t.Run(name, func(t *testing.T) {
+			var logged bytes.Buffer
+			configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{name: {"false"}})
+			assert.NoError(t, err)
+			defaults, _ := ParseFromOptions(zerolog.Nop(), nil)
+			assert.Equal(t, defaults, configuration)
+			assert.Contains(t, logged.String(), name)
+			assert.Contains(t, logged.String(), "not known")
+		})
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equalf(t, tt.want, createDefaultConfiguration(), "createDefaultConfiguration()")
+}
+
+// A boolean is true or false, an application a decimal number: the other spellings strconv took (1, t, F,
+// 0x38, 070) are refused.
+func TestParseFromOptions_otherSpellingsOfAValueAreRefused(t *testing.T) {
+	for name, options := range map[string]map[string][]string{
+		"boolean 1":            {"pcn": {"1"}},
+		"boolean t":            {"pcn": {"t"}},
+		"boolean F":            {"connect": {"F"}},
+		"boolean 0":            {"smart": {"0"}},
+		"application in hex":   {"monitored-application-2": {"0x38"}},
+		"application in octal": {"monitored-application-2": {"0o70"}},
+		"application binary":   {"monitored-application-1": {"0b111000"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseFromOptions(zerolog.Nop(), options)
+			assert.Error(t, err)
+		})
+	}
+	// A leading zero is still a decimal number, not octal.
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"monitored-application-2": {"070"}})
+	if assert.NoError(t, err) {
+		assert.Equal(t, byte(70), configuration.MonitoredApplication2)
+	}
+}
+
+// A boolean in any case and an application as a decimal number are taken without a warning.
+func TestParseFromOptions_declaredValuesAreTakenQuietly(t *testing.T) {
+	var logged bytes.Buffer
+	configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"srchk":                   {"FALSE"},
+		"pun":                     {"True"},
+		"monitored-application-1": {"255"},
+	})
+	assert.NoError(t, err)
+	assert.False(t, configuration.Srchk)
+	assert.True(t, configuration.Pun)
+	assert.Empty(t, logged.String())
+}
+
+// A value the option does not take is refused, and the declared options after it are not reported as
+// unknown on top of the refusal.
+func TestParseFromOptions_refusesWhatAnOptionDoesNotTake(t *testing.T) {
+	for name, options := range map[string]map[string][]string{
+		"boolean":                {"smart": {"maybe"}},
+		"application above 255":  {"monitored-application-1": {"256"}},
+		"application not number": {"monitored-application-1": {"lighting"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged bytes.Buffer
+			options["xon-xoff"] = []string{"true"}
+			_, err := ParseFromOptions(zerolog.New(&logged), options)
+			assert.Error(t, err)
+			assert.NotContains(t, logged.String(), "not known")
 		})
 	}
 }

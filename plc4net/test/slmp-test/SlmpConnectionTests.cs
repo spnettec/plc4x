@@ -43,7 +43,39 @@ namespace org.apache.plc4net.test.slmp
 
             Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("value"));
             Assert.Equal((ushort)0x1234, response.GetValue("value")!.GetUshort());
-            Assert.Equal(Convert.FromHexString("500000FFFF03000C00100001040000640000A80100"),
+            Assert.Equal(Convert.FromHexString("500000FFFF03000C00000001040000640000A80100"),
+                transport.GetAllWrittenData());
+        }
+
+        [Theory]
+        [InlineData("monitoring-timer=+16")]
+        [InlineData("monitoring-timer=-1")]
+        [InlineData("request-timeout-ms=%205000")]
+        [InlineData("request-timeout-ms=many")]
+        public void A_number_plc4go_does_not_accept_is_refused(string parameter)
+        {
+            // strconv.ParseUint, as plc4go parses both: digits only, no sign, no blanks
+            using var transport = NewTransport();
+
+            Assert.Throws<org.apache.plc4net.exceptions.PlcConnectionException>(() => NewConnection(transport, parameter));
+        }
+
+        [Theory]
+        // plc4j and plc4go default the monitoring timer to 0 (the device waits as long as it needs).
+        [InlineData("", "0000")]
+        [InlineData("monitoring-timer=16", "1000")]
+        // An empty value means the default, and the first of a repeated option counts.
+        [InlineData("monitoring-timer=", "0000")]
+        [InlineData("monitoring-timer=4&monitoring-timer=16", "0400")]
+        public async Task The_monitoring_timer_goes_into_every_request(string parameters, string timerHex)
+        {
+            using var transport = NewTransport();
+            using var connection = NewConnection(transport, parameters);
+            transport.InjectTestData(Response(0, Convert.FromHexString("3412")));
+
+            await Read(connection, "value", "D100:WORD");
+
+            Assert.Equal(Convert.FromHexString("500000FFFF03000C00" + timerHex + "01040000640000A80100"),
                 transport.GetAllWrittenData());
         }
 
@@ -177,7 +209,7 @@ namespace org.apache.plc4net.test.slmp
             var response = await Write(connection, "value", "D100:WORD", (ushort)0x1234);
 
             Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("value"));
-            Assert.Equal(Convert.FromHexString("500000FFFF03000E00100001140000640000A801003412"),
+            Assert.Equal(Convert.FromHexString("500000FFFF03000E00000001140000640000A801003412"),
                 transport.GetAllWrittenData());
         }
 
@@ -353,7 +385,7 @@ namespace org.apache.plc4net.test.slmp
             Assert.True(bits.GetIndex(0).GetBool());
             Assert.False(bits.GetIndex(1).GetBool());
             Assert.True(bits.GetIndex(2).GetBool());
-            Assert.Equal(Convert.FromHexString("500000FFFF03000C00100001040100640000900300"),
+            Assert.Equal(Convert.FromHexString("500000FFFF03000C00000001040100640000900300"),
                 transport.GetAllWrittenData());
         }
 
@@ -370,7 +402,7 @@ namespace org.apache.plc4net.test.slmp
                 Assert.IsType<DefaultPlcWriteRequest>(builder.Build())));
 
             Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("bits"));
-            Assert.Equal(Convert.FromHexString("500000FFFF03000E001000011401006400009003001010"),
+            Assert.Equal(Convert.FromHexString("500000FFFF03000E000000011401006400009003001010"),
                 transport.GetAllWrittenData());
         }
 

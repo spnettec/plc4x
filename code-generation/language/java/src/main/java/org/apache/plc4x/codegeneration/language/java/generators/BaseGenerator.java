@@ -801,7 +801,7 @@ public abstract class BaseGenerator<T> {
             return toStaticCallParseExpression(typeDefinition, targetPackage + ".utils", field, resultType, variableLiteral, parserArguments);
         }
         // All uppercase names are not fields, but utility methods.
-        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) {
+        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) {
             return toStaticCallParseExpression(typeDefinition, "org.apache.plc4x.java.spi.utils", field, resultType, variableLiteral, parserArguments);
         }
         // If we're referencing an implicit field, we need to handle that differently.
@@ -976,7 +976,7 @@ public abstract class BaseGenerator<T> {
             return toStaticCallSerializationExpression(typeDefinition, targetPackage + ".utils", field, resultType, variableLiteral, serializerArguments);
         }
         // All uppercase names are not fields, but utility methods.
-        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) {
+        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) {
             return toStaticCallSerializationExpression(typeDefinition, "org.apache.plc4x.java.spi.utils", field, resultType, variableLiteral, serializerArguments);
         }
         // If we are accessing implicit fields, we need to rely on a local variable instead.
@@ -1228,13 +1228,10 @@ public abstract class BaseGenerator<T> {
             if (!field.isCountArrayField() && !field.isLengthArrayField()) {
                 throw new IllegalArgumentException("Array fields of type byte only support 'count' and 'length' loop-types.");
             }
-            // In the case of a byte-array field, it doesn't matter if it's count or length.
+            // In the case of a byte-array field, it doesn't matter if it's count or length: both are a number of
+            // bytes. The reader rejects a size that is negative or too large with a BufferException.
             CodeBlock loopExpression = toParseExpression(typeDefinition, field, INT_TYPE_REFERENCE, arrayField.getLoopExpression(), parserArguments);
-            if(field.isCountArrayField()) {
-                parseBlockBuilder.addStatement("byte[] $L = readBuffer.readBits($T.toIntExact(($L) * 8), $L)", arrayField.getName(), Math.class, loopExpression, attributesCodeBlock);
-            } else {
-                parseBlockBuilder.addStatement("byte[] $L = readBuffer.readBits($T.toIntExact($L), $L)", arrayField.getName(), Math.class, loopExpression, attributesCodeBlock);
-            }
+            parseBlockBuilder.addStatement("byte[] $L = $T.readByteArrayField(readBuffer, $L, $L)", arrayField.getName(), fieldReaderFactory, loopExpression, attributesCodeBlock);
         } else if (field.isCountArrayField()) {
             CodeBlock loopExpression = toParseExpression(typeDefinition, field, INT_TYPE_REFERENCE, arrayField.getLoopExpression(), parserArguments);
             parseBlockBuilder.addStatement("$T $L = $T.readCountArrayField($L, $L, $L)", fieldTypeClassName, arrayField.getName(), fieldReaderFactory, readBlock, loopExpression, attributesCodeBlock);
@@ -1404,7 +1401,7 @@ public abstract class BaseGenerator<T> {
         CodeBlock writeBlock = getDataWriterCall(fieldType);
 
         CodeBlock.Builder parseBlockBuilder = CodeBlock.builder();
-        String reservedValue = constField.getName().toUpperCase();
+        String reservedValue = constField.getName().toUpperCase(Locale.ROOT);
         parseBlockBuilder.add("// Const Field: $L\n", fieldName);
         parseBlockBuilder.addStatement("$T $L = $T.readConstField($L, $L, $L)", fieldTypeClassName, constField.getName(), fieldReaderFactory, readBlock, reservedValue, attributesCodeBlock);
         caseCodeBlocksParse.add(parseBlockBuilder.build());
@@ -1932,7 +1929,10 @@ public abstract class BaseGenerator<T> {
         CodeBlock.Builder parseBlockBuilder = CodeBlock.builder();
         parseBlockBuilder.add("// Validation Field\n");
         parseBlockBuilder.beginControlFlow("if(!($L))", toParseExpression(typeDefinition, validationField, BOOL_TYPE_REFERENCE, validationField.getValidationExpression(), parserArguments));
-        parseBlockBuilder.addStatement("throw new $T($L)", ClassName.get("org.apache.plc4x.java.spi.fields.exceptions", "ParseAssertException"), validationField.getDescription().orElse("\"Unknown validation error.\""));
+        // A failing validation ends the parse; only one declared with shouldFail=false lets an enclosing
+        // optional field give up and rewind instead (FieldReaderOptional catches ParseAssertException only).
+        String exceptionName = validationField.shouldFail() ? "ParseValidationException" : "ParseAssertException";
+        parseBlockBuilder.addStatement("throw new $T($L)", ClassName.get("org.apache.plc4x.java.spi.fields.exceptions", exceptionName), validationField.getDescription().orElse("\"Unknown validation error.\""));
         parseBlockBuilder.endControlFlow();
         caseCodeBlocksParse.add(parseBlockBuilder.build());
 

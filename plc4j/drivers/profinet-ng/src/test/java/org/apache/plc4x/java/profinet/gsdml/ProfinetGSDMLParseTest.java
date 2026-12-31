@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,6 +51,22 @@ public class ProfinetGSDMLParseTest {
     @Test
     public void readGsdmlFile()  {
         assertEquals(this.gsdml.getProfileBody().getDeviceIdentity().getVendorName().getValue(), "Apache PLC4X");
+    }
+
+    @Test
+    public void inputDataLengthUnderTurkishLocale() {
+        // GSDML spells data types in mixed case ("Unsigned8", "OctetString"); upper-casing them under a
+        // Turkish default locale turns "i" into a dotted capital I (U+0130), which no data type matches.
+        ProfinetModuleItem module = this.gsdml.getProfileBody().getApplicationProcess().getModuleList().get(2);
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.ENGLISH);
+            int expected = module.getInputDataLength();
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertEquals(expected, module.getInputDataLength());
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     @Test
@@ -117,6 +134,34 @@ public class ProfinetGSDMLParseTest {
         assertEquals(modules, process.getModuleList().size());
         assertEquals(texts, process.getExternalTextList().getPrimaryLanguage().getText().size());
         assertEquals(physicalSlots, process.getDeviceAccessPointList().get(0).getPhysicalSlots());
+    }
+
+    /**
+     * Most WAGO modules declare their submodules through UseableSubmodules, which the driver does not map:
+     * they are reported as such, and the modules with a VirtualSubmoduleList keep working.
+     */
+    @Test
+    public void wagoModulesWithUseableSubmodulesAreReportedAsUnsupported() throws IOException {
+        ProfinetISO15745Profile profile;
+        try (InputStream in = Objects.requireNonNull(
+            getClass().getClassLoader().getResourceAsStream("GSDML-V2.33-wago-series750_753-20230115.xml"))) {
+            profile = ProfinetISO15745Profile.parse(in);
+        }
+        int unsupported = 0;
+        int supported = 0;
+        for (ProfinetModuleItem module : profile.getProfileBody().getApplicationProcess().getModuleList()) {
+            try {
+                module.getInputDataLength();
+                module.getOutputDataLength();
+                supported++;
+            } catch (UnsupportedOperationException e) {
+                assertTrue(e.getMessage().contains("'" + module.getId() + "' declares its submodules through UseableSubmodules"),
+                    e.getMessage());
+                unsupported++;
+            }
+        }
+        assertEquals(442, unsupported);
+        assertEquals(6, supported);
     }
 
 }

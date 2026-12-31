@@ -166,9 +166,11 @@ func mergeResponseCode(responseCodes map[string]apiModel.PlcResponseCode, tagNam
 }
 
 // exchange sends one S7 request and waits for the response carrying its TPDU reference, so that a
-// request split into several can be sent one part after the other.
+// request split into several can be sent one part after the other. Each exchange waits at most
+// readTimeout (read-timeout-ms) for its response, counted from when it is sent (not while it waits for
+// a free slot of the transaction manager, as in plc4j), unless ctx brings a deadline of its own.
 func exchange(ctx context.Context, log zerolog.Logger, tpduGenerator *TpduGenerator, messageCodec spi.MessageCodec,
-	tm transactions.RequestTransactionManager, name string, parameter readWriteModel.S7Parameter,
+	tm transactions.RequestTransactionManager, readTimeout time.Duration, name string, parameter readWriteModel.S7Parameter,
 	payload readWriteModel.S7Payload) (readWriteModel.S7Message, error) {
 	tpduId := tpduGenerator.getAndIncrement()
 	tpktPacket := newClass0DataTPKT(
@@ -181,16 +183,29 @@ func exchange(ctx context.Context, log zerolog.Logger, tpduGenerator *TpduGenera
 	result := make(chan outcome, 1)
 	// Start a new request-transaction (Is ended in the response-handler)
 	transaction := tm.StartTransaction(name)
+	if transaction.IsCompleted() {
+		// A closed manager (the connection is closed) hands out a transaction that is completed
+		// before it is submitted, and submitting it does nothing: nothing would ever answer.
+		return nil, errors.Errorf("can't send the %s request, the connection is closed", name)
+	}
 	transaction.Submit(name+"Operation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
-		ctx, cancel := context.WithCancel(ctx)
-		context.AfterFunc(transactionContext, cancel)
-		if err := messageCodec.SendRequest(ctx, name, tpktPacket, func(message spi.Message) bool {
+		reqCtx, cancel := withReadTimeout(ctx, readTimeout)
+		stop := context.AfterFunc(transactionContext, cancel)
+		deliver := func(o outcome) {
+			stop()
+			cancel()
+			select {
+			case result <- o:
+			default:
+			}
+		}
+		if err := messageCodec.SendRequest(reqCtx, name, tpktPacket, func(message spi.Message) bool {
 			tpktPacket, ok := message.(readWriteModel.TPKTPacket)
-			if !ok {
+			if !ok || tpktPacket == nil {
 				return false
 			}
 			cotpPacketData, ok := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
-			if !ok {
+			if !ok || cotpPacketData == nil {
 				return false
 			}
 			payload := cotpPacketData.GetPayload()
@@ -199,14 +214,23 @@ func exchange(ctx context.Context, log zerolog.Logger, tpduGenerator *TpduGenera
 			}
 			return payload.GetTpduReference() == tpduId
 		}, func(message spi.Message) error {
-			cotpPacketData := message.(readWriteModel.TPKTPacket).GetPayload().(readWriteModel.COTPPacketData)
-			result <- outcome{message: cotpPacketData.GetPayload()}
+			tpktPacket, ok := message.(readWriteModel.TPKTPacket)
+			if !ok || tpktPacket == nil {
+				deliver(outcome{err: errors.Errorf("expected TPKTPacket, got %T", message)})
+				return transaction.EndRequest()
+			}
+			cotpPacketData, ok := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
+			if !ok || cotpPacketData == nil {
+				deliver(outcome{err: errors.Errorf("expected COTPPacketData, got %T", tpktPacket.GetPayload())})
+				return transaction.EndRequest()
+			}
+			deliver(outcome{message: cotpPacketData.GetPayload()})
 			return transaction.EndRequest()
 		}, func(err error) error {
-			result <- outcome{err: errors.Wrap(err, "got timeout while waiting for response")}
+			deliver(outcome{err: errors.Wrap(err, "got timeout while waiting for response")})
 			return transaction.EndRequest()
 		}); err != nil {
-			result <- outcome{err: errors.Wrap(err, "error sending message")}
+			deliver(outcome{err: errors.Wrap(err, "error sending message")})
 			if err := transaction.FailRequest(errors.Errorf("timeout after %s", 1*time.Second)); err != nil {
 				log.Debug().Err(err).Msg("Error failing request")
 			}

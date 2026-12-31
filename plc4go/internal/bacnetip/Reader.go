@@ -23,6 +23,7 @@ import (
 	"context"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -123,7 +124,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 		apdu := readWriteModel.NewAPDUConfirmedRequest(
 			false,
 			false,
-			true,
+			m.driverContext.acceptsSegmentedResponses(),
 			m.driverContext.maxSegmentsAccepted,
 			m.driverContext.maxApduLengthAccepted,
 			invokeId,
@@ -163,7 +164,11 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 			// keep awaiting segments without being cancelled by transaction teardown.
 			readCtx := ctx
 			ctx, cancel := context.WithCancel(ctx)
-			context.AfterFunc(transactionContext, cancel)
+			stopAfter := context.AfterFunc(transactionContext, cancel)
+			finish := func() {
+				stopAfter()
+				cancel()
+			}
 
 			acceptsReadResponse := func(message spi.Message) bool {
 				bvlc, ok := message.(readWriteModel.BVLC)
@@ -189,6 +194,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 				}
 			}
 			handleReadResponse := func(message spi.Message) error {
+				finish()
 				// Convert the response into an
 				m.log.Trace().Msg("convert response to ")
 				apdu := message.(readWriteModel.BVLC).(interface{ GetNpdu() readWriteModel.NPDU }).GetNpdu().GetApdu()
@@ -234,6 +240,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 				return transaction.EndRequest()
 			}
 			handleReadError := func(err error) error {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
 					readRequest,
 					nil,
@@ -268,14 +275,16 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 						nil,
 						errors.Wrap(err, "error sending segmented read request"),
 					))
-					cancel()
+					finish()
 				}
 				return
 			}
 
-			// Send the  over the wire
-			m.log.Trace().Msg("Send ")
-			if err := m.messageCodec.SendRequest(ctx, "read", wrapAPDU(apdu, true, m.routedDest), acceptsReadResponse, handleReadResponse, handleReadError); err != nil {
+			// Send the request over the wire; each attempt waits up to apdu-timeout-ms
+			// and is retried up to apdu-retries times.
+			m.log.Trace().Msg("Send read request")
+			if err := sendConfirmedWithRetries(ctx, m.messageCodec, "read", wrapAPDU(apdu, true, m.routedDest), m.driverContext, acceptsReadResponse, handleReadResponse, handleReadError); err != nil {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
 					readRequest,
 					nil,
@@ -481,18 +490,66 @@ func reasonOfReject(apdu readWriteModel.APDUReject) *readWriteModel.BACnetReject
 	return &r
 }
 
-func getInvokeIdFromApdu(apdu readWriteModel.APDU) (uint8, error) {
-	var invokeId uint8
-	if originalInvokeIdRetriever, ok := apdu.(interface {
-		GetOriginalInvokeId() uint8
-	}); ok {
-		invokeId = originalInvokeIdRetriever.GetOriginalInvokeId()
-	} else if invokeIdRetriever, ok := apdu.(interface {
-		GetInvokeId() uint8
-	}); ok {
-		invokeId = invokeIdRetriever.GetInvokeId()
-	} else {
-		return 0, errors.Errorf("No way to get invoke id from %T", apdu)
+// sendConfirmedWithRetries sends a confirmed request bounded by apdu-timeout-ms per attempt,
+// retransmitting up to apdu-retries times when an attempt times out while ctx is still live.
+// A request whose context ended, whose send failed, or that already got a reply is not resent.
+func sendConfirmedWithRetries(
+	ctx context.Context,
+	codec spi.MessageCodec,
+	interactionInfo string,
+	message spi.Message,
+	driverContext DriverContext,
+	accepts spi.AcceptsMessage,
+	handleMessage spi.HandleMessage,
+	handleError spi.HandleError,
+) error {
+	var sendFailed atomic.Bool
+	var replied atomic.Bool
+	var attempt func(remaining uint8) error
+	attempt = func(remaining uint8) error {
+		attemptCtx, cancel := driverContext.withApduTimeout(ctx)
+		err := codec.SendRequest(attemptCtx, interactionInfo, message, accepts,
+			func(msg spi.Message) error {
+				replied.Store(true)
+				cancel()
+				return handleMessage(msg)
+			},
+			func(err error) error {
+				cancel()
+				if remaining > 0 && !sendFailed.Load() && !replied.Load() && ctx.Err() == nil && codec.IsRunning() {
+					if retryErr := attempt(remaining - 1); retryErr != nil {
+						return handleError(retryErr)
+					}
+					return nil
+				}
+				return handleError(err)
+			},
+		)
+		if err != nil {
+			sendFailed.Store(true)
+			cancel()
+		}
+		return err
 	}
-	return invokeId, nil
+	return attempt(driverContext.configuration.ApduRetries)
+}
+
+func getInvokeIdFromApdu(apdu readWriteModel.APDU) (uint8, error) {
+	// Only reply APDUs answer one of our confirmed requests. A confirmed request
+	// sent by the device carries an invoke id from the device's own sequence space
+	// and must never be matched as our reply.
+	switch apdu := apdu.(type) {
+	case readWriteModel.APDUSimpleAck,
+		readWriteModel.APDUComplexAck,
+		readWriteModel.APDUSegmentAck,
+		readWriteModel.APDUError,
+		readWriteModel.APDUReject,
+		readWriteModel.APDUAbort:
+		if originalInvokeIdRetriever, ok := apdu.(interface {
+			GetOriginalInvokeId() uint8
+		}); ok {
+			return originalInvokeIdRetriever.GetOriginalInvokeId(), nil
+		}
+	}
+	return 0, errors.Errorf("No way to get reply invoke id from %T", apdu)
 }

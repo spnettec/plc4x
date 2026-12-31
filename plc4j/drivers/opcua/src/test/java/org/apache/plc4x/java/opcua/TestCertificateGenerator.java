@@ -34,6 +34,8 @@ import java.util.concurrent.TimeUnit;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.GeneralName;
+import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.CertIOException;
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -107,6 +109,15 @@ public class TestCertificateGenerator {
      */
     public static Entry<PrivateKey, X509Certificate> generateSignedBy(int keySize, String dn, long validitySec,
         PrivateKey issuerKey, X509Certificate issuerCertificate) {
+        return generateSignedBy(keySize, dn, validitySec, issuerKey, issuerCertificate, new GeneralName[0]);
+    }
+
+    /**
+     * Generates a certificate signed by the given issuer and carrying the given subject alternative
+     * names (DNS names, IP addresses, URIs).
+     */
+    public static Entry<PrivateKey, X509Certificate> generateSignedBy(int keySize, String dn, long validitySec,
+        PrivateKey issuerKey, X509Certificate issuerCertificate, GeneralName... alternativeNames) {
         try {
             KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
             keyPairGenerator.initialize(keySize, new SecureRandom());
@@ -120,17 +131,60 @@ public class TestCertificateGenerator {
                 new X500Principal(dn),
                 keyPair.getPublic()
             );
+            if (alternativeNames != null && alternativeNames.length > 0) {
+                certGen.addExtension(Extension.subjectAlternativeName, false, new GeneralNames(alternativeNames));
+            }
             X509CertificateHolder cert = certGen.build(new JcaContentSignerBuilder("SHA256withRSA")
                 .build(issuerKey));
 
             X509Certificate certificate = new JcaX509CertificateConverter().getCertificate(cert);
             return Map.entry(keyPair.getPrivate(), certificate);
-        } catch (CertificateException | NoSuchAlgorithmException | OperatorCreationException e) {
+        } catch (CertificateException | CertIOException | NoSuchAlgorithmException | OperatorCreationException e) {
             throw new RuntimeException("Could not initialize test - certificate generation failed", e);
         }
     }
 
     public static Entry<PrivateKey, X509Certificate> generate(int keySize, String dn, long validitySec) {
+        return generateValidBetween(keySize, dn, new Date(),
+            new Date(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(validitySec)));
+    }
+
+    /**
+     * Generates a self-signed certificate with the given validity period, which may lie in the past
+     * or in the future.
+     */
+    public static Entry<PrivateKey, X509Certificate> generateValidBetween(int keySize, String dn, Date notBefore,
+        Date notAfter) {
+        try {
+            KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
+            keyPairGenerator.initialize(keySize, new SecureRandom());
+            KeyPair keyPair = keyPairGenerator.generateKeyPair();
+
+            X509v3CertificateBuilder certGen = new JcaX509v3CertificateBuilder(
+                new X500Principal(dn),
+                serialNumber(),
+                notBefore,
+                notAfter,
+                new X500Principal(dn),
+                keyPair.getPublic()
+            );
+            X509CertificateHolder cert = certGen.build(new JcaContentSignerBuilder("SHA256withRSA")
+                .build(keyPair.getPrivate()));
+
+            X509Certificate certificate = new JcaX509CertificateConverter().getCertificate(cert);
+            return Map.entry(keyPair.getPrivate(), certificate);
+        } catch (CertificateException | NoSuchAlgorithmException | OperatorCreationException e) {
+            throw new RuntimeException("Could not initialize test - certificate generation failed");
+        }
+    }
+
+
+    /**
+     * Generates a self-signed certificate naming the given subject alternative names: the host
+     * names, IP addresses and application URI an OPC UA application certificate carries.
+     */
+    public static Entry<PrivateKey, X509Certificate> generateWithAlternativeNames(int keySize, String dn,
+        long validitySec, GeneralName... alternativeNames) {
         try {
             KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
             keyPairGenerator.initialize(keySize, new SecureRandom());
@@ -144,13 +198,14 @@ public class TestCertificateGenerator {
                 new X500Principal(dn),
                 keyPair.getPublic()
             );
+            certGen.addExtension(Extension.subjectAlternativeName, false, new GeneralNames(alternativeNames));
             X509CertificateHolder cert = certGen.build(new JcaContentSignerBuilder("SHA256withRSA")
                 .build(keyPair.getPrivate()));
 
             X509Certificate certificate = new JcaX509CertificateConverter().getCertificate(cert);
             return Map.entry(keyPair.getPrivate(), certificate);
-        } catch (CertificateException | NoSuchAlgorithmException | OperatorCreationException e) {
-            throw new RuntimeException("Could not initialize test - certificate generation failed");
+        } catch (CertificateException | CertIOException | NoSuchAlgorithmException | OperatorCreationException e) {
+            throw new RuntimeException("Could not initialize test - certificate generation failed", e);
         }
     }
 
